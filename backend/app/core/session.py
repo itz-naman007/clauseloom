@@ -18,6 +18,7 @@ class Session:
     done: bool = False
     deleted: bool = False
     reserved: int = 0
+    explaining: set = field(default_factory=set)  # clause IDs with an "Explain this clause" request in flight
 
     def emit(self, event, data):
         if self.deleted:

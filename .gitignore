@@ -20,6 +20,8 @@ dist/
 *.env
 !deploy/gpu.env
 !deploy/low-resource.env
+!deploy/groq.env
+!deploy/hosted.env
 *.pem
 *.key
 *.p12
@@ -39,3 +41,6 @@ artifacts/
 Thumbs.db
 .idea/
 .vscode/
+
+# Live hosted-mode check output (may contain contract text)
+eval/hosted_results/

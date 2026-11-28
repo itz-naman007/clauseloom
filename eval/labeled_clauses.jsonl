@@ -60,3 +60,17 @@
 {"doc_type": "freelance", "text": "This engagement is non-exclusive.", "flags": [], "risk": "low"}
 {"doc_type": "freelance", "text": "Invoices are payable net-90.", "flags": ["slow_payment"], "risk": "high"}
 {"doc_type": "freelance", "text": "Invoices are payable net-15.", "flags": [], "risk": "low"}
+{"doc_type": "rental", "text": "The licensee shall pay all outgoing expenses and charges, including for repairs.", "flags": ["major_repairs"], "risk": "high"}
+{"doc_type": "rental", "text": "The licensee shall pay for minor day-to-day repairs only.", "flags": [], "risk": "low"}
+{"doc_type": "rental", "text": "The licensor may enter the licensed premises at any time.", "flags": ["entry_without_notice"], "risk": "high"}
+{"doc_type": "rental", "text": "The licensor may enter after 24 hours' notice, except in emergencies.", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "The consultant will work exclusively for the client and may not provide services to any other company.", "flags": ["exclusivity"], "risk": "medium"}
+{"doc_type": "freelance", "text": "Courts in Pune shall have exclusive jurisdiction.", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "This agreement is exclusively a contract for service.", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "The parties agree this is a contract for service, not employment.", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "All rights in work developed during the term shall be deemed irrevocably assigned to the company upon creation.", "flags": ["ip_before_payment"], "risk": "high"}
+{"doc_type": "freelance", "text": "Rights in the deliverables transfer to the company only after full payment.", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "Liquidated damages of INR 50,000 apply to any breach of confidentiality.", "flags": ["damages"], "risk": "high"}
+{"doc_type": "freelance", "text": "The company may seek an injunction. (NOTE: quantified liquidated damages can also be incorporated here.)", "flags": [], "risk": "low"}
+{"doc_type": "freelance", "text": "The service provider shall indemnify, defend and hold harmless the company and its affiliates against any and all losses.", "flags": ["unlimited_liability"], "risk": "high"}
+{"doc_type": "freelance", "text": "Each party shall indemnify the other against any and all losses caused by its own breach.", "flags": [], "risk": "low"}

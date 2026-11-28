@@ -150,6 +150,56 @@ CASES = [
     ),
     ("freelance", "Exclusivity applies during the project.", ["exclusivity"], "medium", "This engagement is non-exclusive."),
     ("freelance", "Invoices are payable net-90.", ["slow_payment"], "high", "Invoices are payable net-15."),
+    # Cases added after testing public Indian agreement templates (paraphrased, not copied).
+    (
+        "rental",
+        "The licensee shall pay all outgoing expenses and charges, including for repairs.",
+        ["major_repairs"],
+        "high",
+        "The licensee shall pay for minor day-to-day repairs only.",
+    ),
+    (
+        "rental",
+        "The licensor may enter the licensed premises at any time.",
+        ["entry_without_notice"],
+        "high",
+        "The licensor may enter after 24 hours' notice, except in emergencies.",
+    ),
+    (
+        "freelance",
+        "The consultant will work exclusively for the client and may not provide services to any other company.",
+        ["exclusivity"],
+        "medium",
+        "Courts in Pune shall have exclusive jurisdiction.",
+    ),
+    (
+        "freelance",
+        "This agreement is exclusively a contract for service.",
+        [],
+        "low",
+        "The parties agree this is a contract for service, not employment.",
+    ),
+    (
+        "freelance",
+        "All rights in work developed during the term shall be deemed irrevocably assigned to the company upon creation.",
+        ["ip_before_payment"],
+        "high",
+        "Rights in the deliverables transfer to the company only after full payment.",
+    ),
+    (
+        "freelance",
+        "Liquidated damages of INR 50,000 apply to any breach of confidentiality.",
+        ["damages"],
+        "high",
+        "The company may seek an injunction. (NOTE: quantified liquidated damages can also be incorporated here.)",
+    ),
+    (
+        "freelance",
+        "The service provider shall indemnify, defend and hold harmless the company and its affiliates against any and all losses.",
+        ["unlimited_liability"],
+        "high",
+        "Each party shall indemnify the other against any and all losses caused by its own breach.",
+    ),
 ]
 
 if __name__ == "__main__":

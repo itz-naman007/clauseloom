@@ -66,8 +66,8 @@ RULES = {
             "major_repairs",
             "high",
             "Maintenance",
-            r"tenant.{0,100}(?:all repairs|structural repairs|major repairs)",
-            r"not responsible|landlord (?:pays|bears)",
+            r"tenant.{0,100}(?:all repairs|structural repairs|major repairs)|tenant.{0,120}\b(?:pay|bear)\w*\b.{0,80}\brepairs\b",
+            r"not responsible|landlord (?:pays|bears)|minor|day[- ]to[- ]day|routine",
             "Major building costs may be shifted to you.",
             "Can the landlord cover structural and major repairs?",
         ),
@@ -140,7 +140,7 @@ RULES = {
             "ip_before_payment",
             "high",
             "Intellectual property",
-            r"(?:IP|intellectual property|rights).{0,100}(?:before payment|upon creation|on creation)",
+            r"(?:IP|intellectual property|rights).{0,100}(?:before payment|upon creation|on creation)|assign\w*.{0,80}(?:upon|on) creation",
             r"only after|not until",
             "Rights may transfer before you have been paid.",
             "Can ownership transfer only after full payment?",
@@ -167,8 +167,9 @@ RULES = {
             "unlimited_liability",
             "high",
             "Liability",
-            r"unlimited liability|liability.{0,30}uncapped|indemnif.{0,50}(?:all|any).{0,30}(?:claims|losses)",
-            r"no unlimited|shall not indemnify",
+            r"unlimited liability|liability.{0,30}uncapped|indemnif.{0,90}(?:all|any).{0,30}(?:claims|losses)",
+            # A mutual indemnity for each party's own acts is not one-sided exposure.
+            r"no unlimited|shall not indemnify|each party (?:shall |agrees to |will )?indemnif|mutual(?:ly)? indemnif",
             "Your financial exposure may exceed the project fee.",
             "Can liability be capped and indemnity limited to losses you cause?",
         ),
@@ -177,7 +178,8 @@ RULES = {
             "high",
             "Liability",
             r"liquidated damages|penalty.{0,40}(?:delay|breach)",
-            r"no (?:liquidated|penalty)",
+            # Template drafting notes ("damages can also be incorporated") are not operative terms.
+            r"no (?:liquidated|penalty)|can (?:also )?be (?:incorporated|included|added)|\(note:",
             "A preset charge may apply if something goes wrong.",
             "Can charges be proportionate, capped and tied to your responsibility?",
         ),
@@ -212,13 +214,22 @@ RULES = {
             "exclusivity",
             "medium",
             "Restrictions",
-            r"exclusiv(?:e|ity)|may not work for (?:other|any other)",
-            r"non[- ]exclusive|no exclusivity|not exclusive",
+            # Must restrict other work: "exclusive jurisdiction" or "exclusively a contract for service" is not exclusivity.
+            r"exclusivity|exclusive (?:basis|engagement|services|provider)|exclusively for (?:the )?(?:client|company|customer)"
+            r"|(?:shall|may|will) not (?:work|provide (?:\w+ )?services) for (?:any )?(?:other|third)"
+            r"|may not work for (?:other|any other)",
+            r"non[- ]exclusiv|no exclusivity|not exclusive",
             "The contract may restrict other paid work.",
             "Can exclusivity be removed or limited and compensated?",
         ),
     ],
 }
+
+
+def parties(pattern: str) -> str:
+    """Let rental rules match leave-and-licence and lease wording, which is common in Indian agreements."""
+    pattern = pattern.replace("tenant", "(?:tenant|licensee|lessee)")
+    return pattern.replace("landlord", "(?:landlord|licensor|lessor|owner)")
 
 
 def thresholds(jurisdiction="india"):
@@ -237,7 +248,11 @@ def key_terms(text: str) -> dict:
         "lock_in": r"lock[- ]in\s*(?:period)?\s*(?:is|of|:)?\s*\d+\s*months?",
         "payment": r"net[- ]\d+|payment\s*(?:is due|due|within)\s*\d+\s*days",
         "renewal": r"[^.\n]{0,40}(?:automatic(?:ally)? renew|auto[- ]renew)[^.\n]{0,80}",
-        "jurisdiction": r"(?:jurisdiction|arbitration|courts)\s*(?:in|of|:)?\s*[^.\n]{2,90}",
+        # Prefer real forum clauses over incidental words such as "jurisdiction to be invalid".
+        "jurisdiction": r"(?:subject to the|exclusive)\s+jurisdiction\s+of\s+[^.\n]{2,90}"
+        r"|courts?\s+(?:at|in|of)\s+[^.\n]{2,60}?\s+shall have\s+(?:exclusive\s+)?jurisdiction"
+        r"|(?:arbitration|place of arbitration|seat|venue)\s+(?:shall be\s+)?(?:at|in)\s+[^.\n]{2,90}"
+        r"|jurisdiction\s*(?:of|:)\s*[^.\n]{2,90}",
     }
     return {key: (m.group().strip() if (m := re.search(pattern, text, re.I)) else None) for key, pattern in patterns.items()}
 
@@ -259,6 +274,8 @@ def detect_flags(text: str, doc_type: str, full_text: str = "", jurisdiction="in
         )
 
     for fid, severity, category, pattern, exclude, explanation, suggestion in RULES.get(doc_type, []):
+        if doc_type == "rental":
+            pattern, exclude = parties(pattern), parties(exclude)
         match = re.search(pattern, text, re.I | re.S)
         if match and not (exclude and re.search(exclude, text, re.I)):
             add(fid, severity, category, match.group(), explanation, suggestion)
@@ -327,8 +344,8 @@ def detect_flags(text: str, doc_type: str, full_text: str = "", jurisdiction="in
                 "Rent increases are not clearly quantified.",
                 "Can the amount and timing of increases be specified?",
             )
-        tenant = re.search(r"tenant.{0,50}?(\d+)[- ]days?.{0,20}notice", full_text or text, re.I)
-        landlord = re.search(r"landlord.{0,50}?(\d+)[- ]days?.{0,20}notice", full_text or text, re.I)
+        tenant = re.search(parties(r"tenant.{0,50}?(\d+)[- ]days?.{0,20}notice"), full_text or text, re.I)
+        landlord = re.search(parties(r"landlord.{0,50}?(\d+)[- ]days?.{0,20}notice"), full_text or text, re.I)
         if tenant and landlord and int(tenant[1]) > int(landlord[1]) and tenant[0] in text:
             add(
                 "notice_asymmetry",
