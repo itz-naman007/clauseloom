@@ -185,7 +185,7 @@ async def stream(sid: str, request: Request):
             except asyncio.TimeoutError:
                 yield {
                     "event": "status",
-                    "data": json.dumps({"stage": "waiting", "notice": "The local model may take 1–3 minutes on a CPU."}),
+                    "data": json.dumps({"stage": "waiting", "notice": "Still working. Scanned pages and busy servers can take a few minutes."}),
                 }
         if session.deleted:
             yield {"event": "error", "data": json.dumps({"message": "Session deleted or expired."})}

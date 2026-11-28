@@ -204,6 +204,7 @@ class AnthropicModel(LocalModel):
     """Hosted Claude API provider. Same prompts, schema and grounding checks as the local model; only transport differs."""
 
     CHECK_SECONDS = 300
+    RETRY_SECONDS = 15
 
     def __init__(self):
         super().__init__()
@@ -217,11 +218,13 @@ class AnthropicModel(LocalModel):
     async def available(self):
         if not settings.llm_enabled:
             return False
-        if time.monotonic() - self._checked < self.CHECK_SECONDS:
+        ttl = self.CHECK_SECONDS if self.loaded else self.RETRY_SECONDS
+        if time.monotonic() - self._checked < ttl:
             return self.loaded
         try:
             await self.client.models.retrieve(settings.anthropic_model)
             self.loaded = True
+            self.inference_ready = True
         except Exception:
             self.loaded = False
         self._checked = time.monotonic()
@@ -260,6 +263,7 @@ class HostedOpenAIModel(LocalModel):
     """
 
     CHECK_SECONDS = 300
+    RETRY_SECONDS = 15
     MAX_RESPONSE_BYTES = 64 * 1024
     MAX_PAUSE_SECONDS = 120
 
@@ -280,12 +284,14 @@ class HostedOpenAIModel(LocalModel):
         if not settings.llm_enabled or not os.getenv("HOSTED_LLM_API_KEY"):
             self.loaded = False
             return False
-        if time.monotonic() - self._checked < self.CHECK_SECONDS:
+        ttl = self.CHECK_SECONDS if self.loaded else self.RETRY_SECONDS
+        if time.monotonic() - self._checked < ttl:
             return self.loaded
         try:
             async with self._client() as client:
                 response = await client.get("models")
             self.loaded = response.status_code == 200
+            self.inference_ready = self.inference_ready or self.loaded
         except httpx.HTTPError:
             self.loaded = False
         self._checked = time.monotonic()

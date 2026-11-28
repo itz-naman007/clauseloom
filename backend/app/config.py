@@ -23,6 +23,10 @@ class Settings:
     max_upload: int = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
     max_pages: int = int(os.getenv("MAX_PAGES", "30"))
     max_chars: int = 150000
+    # OCR limits. One page takes ~60 s at 0.1 CPU (Render free); raise the timeout and cap scanned pages there.
+    ocr_timeout: int = int(os.getenv("OCR_TIMEOUT", "35"))
+    ocr_max_side: int = int(os.getenv("OCR_MAX_SIDE", "2200"))
+    ocr_max_pages: int = int(os.getenv("OCR_MAX_PAGES", os.getenv("MAX_PAGES", "30")))
     ttl: int = int(os.getenv("SESSION_TTL_MIN", "30")) * 60
     max_sessions: int = int(os.getenv("MAX_SESSIONS", "24"))
     max_memory: int = int(os.getenv("MAX_MEMORY_MB", "64")) * 1024 * 1024

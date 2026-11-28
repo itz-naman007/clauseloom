@@ -53,6 +53,11 @@ services:
         value: '8'
       - key: MAX_MEMORY_MB
         value: '96'
+      # OCR took ~15 s per page at 0.1 CPU with one thread (measured); allow headroom and cap scanned pages.
+      - key: OCR_TIMEOUT
+        value: '90'
+      - key: OCR_MAX_PAGES
+        value: '6'
       - key: SESSION_TTL_MIN
         value: '30'
       - key: RATE_LIMIT
