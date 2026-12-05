@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from fastapi.testclient import TestClient
 from app.main import app, limits
@@ -68,7 +69,8 @@ def test_hindi_and_injection():
         assert "event: done" in events
         data = client.get(f"/api/analyze/{sid}").json()
         assert "पहले" in data["summary"]["label"] or "ध्यान" in data["summary"]["label"] or "सामान्य" in data["summary"]["label"]
-        assert "AI" in data["clauses"][0]["explanation"]["plain_summary"]
+        # The rules-only fallback is written in Hindi too (Groq explains on demand, so nothing was sent yet).
+        assert re.search(r"[ऀ-ॿ]", data["clauses"][0]["explanation"]["plain_summary"])
 
 
 def test_event_resume_and_corrupt_file():

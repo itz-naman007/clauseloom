@@ -1,25 +1,21 @@
 """Environment configuration.
 
-Inference runs on a local/private endpoint by default. `LLM_PROVIDER=anthropic` (hosted Claude API) and
-`LLM_PROVIDER=openai_compatible` (an allowlisted HTTPS API such as Groq or Hugging Face) are explicit opt-ins
-that change the privacy model: flagged clause text leaves the server. Both turn on mandatory redaction and limit
-what is sent to clauses the rules flagged.
+AI features run on the Groq API by default (`LLM_PROVIDER=groq`, an OpenAI-compatible HTTPS endpoint restricted
+to an allowlisted host). `LLM_PROVIDER=anthropic` uses the Claude API instead. Either way clause text leaves the
+server, so redaction is mandatory and only clauses the rules flagged are sent for explanations. API keys are read
+from environment variables on the server only; they are never sent to the browser.
 """
 
 import os
-import ipaddress
+from pathlib import Path
 from urllib.parse import urlparse
 from dataclasses import dataclass
 
 
 @dataclass
 class Settings:
-    llm_base_url: str = os.getenv("LLM_BASE_URL", "http://127.0.0.1:11434")
-    model: str = os.getenv("LLM_MODEL", "qwen2.5:3b-instruct")
     concurrency: int = max(1, int(os.getenv("LLM_CONCURRENCY", "2")))
-    context: int = int(os.getenv("LLM_NUM_CTX", "4096"))
-    threads: int = max(0, int(os.getenv("LLM_NUM_THREADS", "0")))
-    timeout: float = float(os.getenv("LLM_TIMEOUT", "60"))
+    timeout: float = float(os.getenv("LLM_TIMEOUT", "30"))
     max_upload: int = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
     max_pages: int = int(os.getenv("MAX_PAGES", "30"))
     max_chars: int = 150000
@@ -35,23 +31,25 @@ class Settings:
     origins: tuple = tuple(os.getenv("ALLOWED_ORIGINS", "http://localhost:8080,http://localhost:5173").split(","))
     llm_enabled: bool = os.getenv("LLM_ENABLED", "true").lower() == "true"
     frame_ancestors: str = os.getenv("FRAME_ANCESTORS", "'none'")
-    provider: str = os.getenv("LLM_PROVIDER", "local").lower()
+    # "groq" (default) or "anthropic". "openai_compatible" is the older name for the Groq-style provider.
+    provider: str = os.getenv("LLM_PROVIDER", "groq").lower()
     # Read only when provider is "anthropic". The API key comes from ANTHROPIC_API_KEY via the SDK, never from code.
     anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
     anthropic_effort: str = os.getenv("ANTHROPIC_EFFORT", "low")
-    # Read only when provider is "openai_compatible". The key comes from HOSTED_LLM_API_KEY (a host secret).
+    # Read only when provider is "groq". The key comes from GROQ_API_KEY (or HOSTED_LLM_API_KEY), a host secret.
     hosted_url: str = os.getenv("HOSTED_LLM_URL", "https://api.groq.com/openai/v1")
-    hosted_model: str = os.getenv("HOSTED_LLM_MODEL", "")
+    # gpt-oss-120b: Groq's strongest free-tier chat model for reasoning, with streaming and strict JSON schema output.
+    hosted_model: str = os.getenv("HOSTED_LLM_MODEL", "openai/gpt-oss-120b")
     hosted_name: str = os.getenv("HOSTED_LLM_NAME", "Groq")
     # Only these hosts may ever receive clause text; extend deliberately, never with a wildcard.
     hosted_allowed_hosts: tuple = tuple(
-        h.strip().lower() for h in os.getenv("HOSTED_LLM_ALLOWED_HOSTS", "api.groq.com,router.huggingface.co").split(",")
+        h.strip().lower() for h in os.getenv("HOSTED_LLM_ALLOWED_HOSTS", "api.groq.com").split(",")
         if h.strip()
     )
     # "json_schema" (strict structured output) or "json_object" for models that only support plain JSON mode.
     hosted_json_mode: str = os.getenv("HOSTED_LLM_JSON_MODE", "json_schema")
     # Sent only when set; reasoning models (e.g. gpt-oss) use far fewer tokens at "low".
-    hosted_reasoning_effort: str = os.getenv("HOSTED_LLM_REASONING_EFFORT", "")
+    hosted_reasoning_effort: str | None = os.getenv("HOSTED_LLM_REASONING_EFFORT")
     # Free tiers limit tokens per minute. Wait up to this long for the limit to reset before falling back to rules-only.
     hosted_max_wait: float = float(os.getenv("HOSTED_LLM_MAX_WAIT", "20"))
     # Pause before the per-minute token budget runs out, rather than after a 429.
@@ -71,19 +69,40 @@ class Settings:
     # Site-wide cap on "Explain this clause" requests per 24 hours (0 = off). Keeps a free provider quota safe
     # even if visitor addresses cannot be told apart.
     explain_daily_limit: int = max(0, int(os.getenv("EXPLAIN_DAILY_LIMIT", "0")))
+    # Contract assistant chat: per-IP questions per hour, answer length, and how many past exchanges are kept.
+    chat_rate_limit: int = int(os.getenv("CHAT_RATE_LIMIT", "40/hour").split("/")[0])
+    # Site-wide cap on assistant questions per 24 hours (0 = off), like EXPLAIN_DAILY_LIMIT.
+    chat_daily_limit: int = max(0, int(os.getenv("CHAT_DAILY_LIMIT", "0")))
+    chat_max_tokens: int = int(os.getenv("CHAT_MAX_TOKENS", "1200"))
+    chat_history: int = 5
+    # Per-user quota: CHAT_MESSAGE_LIMIT messages, then a CHAT_COOLDOWN_HOURS cooldown. Enforced on the server and
+    # stored in SQLite (CHAT_USAGE_DB) so restarts do not reset it. CHAT_NETWORK_MESSAGE_LIMIT is the cap shared by
+    # everyone behind one address; raise it only for audiences behind shared NAT, since it bounds cookie clearing.
+    chat_message_limit: int = int(os.getenv("CHAT_MESSAGE_LIMIT") or "5")
+    chat_cooldown_hours: float = float(os.getenv("CHAT_COOLDOWN_HOURS") or "5")
+    # Empty values (as in a copied .env.example) mean "use the default".
+    chat_network_limit: int = int(os.getenv("CHAT_NETWORK_MESSAGE_LIMIT") or "0")
+    chat_usage_db: str = os.getenv("CHAT_USAGE_DB") or str(
+        Path(__file__).resolve().parents[2] / "var" / "chat_usage.sqlite3"
+    )
+    # Optional; when empty a random secret is generated once and stored with the counters.
+    chat_identity_secret: str = os.getenv("CHAT_IDENTITY_SECRET", "")
+    # "auto": Secure cookies when the request arrived over HTTPS; "true" forces them (set this behind TLS proxies).
+    cookie_secure: str = (os.getenv("COOKIE_SECURE") or "auto").lower()
 
     @property
     def hosted(self) -> bool:
-        return self.provider != "local"
+        """Every supported provider is a hosted API; kept so callers can still ask."""
+        return True
 
     @property
     def model_name(self) -> str:
-        return {"anthropic": self.anthropic_model, "openai_compatible": self.hosted_model}.get(self.provider, self.model)
+        return self.anthropic_model if self.provider == "anthropic" else self.hosted_model
 
     @property
     def provider_name(self) -> str:
         """Shown to users wherever the app says where text is sent."""
-        return {"anthropic": "Anthropic's Claude API", "openai_compatible": self.hosted_name}.get(self.provider, "")
+        return "Anthropic's Claude API" if self.provider == "anthropic" else self.hosted_name
 
     def _check_hosted_url(self):
         parsed = urlparse(self.hosted_url)
@@ -105,10 +124,28 @@ class Settings:
             raise ValueError("HOSTED_LLM_NAME must name the provider shown to users.")
 
     def __post_init__(self):
-        if self.provider not in {"local", "anthropic", "openai_compatible"}:
-            raise ValueError("LLM_PROVIDER must be local, anthropic or openai_compatible.")
+        if self.provider == "groq":
+            self.provider = "openai_compatible"
+        if self.provider not in {"anthropic", "openai_compatible"}:
+            raise ValueError("LLM_PROVIDER must be groq or anthropic.")
+        if self.hosted_reasoning_effort is None:
+            # gpt-oss models think before answering; "low" keeps latency and free-tier token use down.
+            self.hosted_reasoning_effort = "low" if "gpt-oss" in self.hosted_model else ""
         if self.provider == "openai_compatible":
             self._check_hosted_url()
+        if not 100 <= self.chat_max_tokens <= 4000:
+            raise ValueError("CHAT_MAX_TOKENS must be between 100 and 4000.")
+        if not 1 <= self.chat_message_limit <= 100:
+            raise ValueError("CHAT_MESSAGE_LIMIT must be between 1 and 100.")
+        self.chat_network_limit = self.chat_network_limit or self.chat_message_limit
+        if not self.chat_message_limit <= self.chat_network_limit <= 1000:
+            raise ValueError("CHAT_NETWORK_MESSAGE_LIMIT must be at least CHAT_MESSAGE_LIMIT and at most 1000.")
+        if not 0 < self.chat_cooldown_hours <= 168:
+            raise ValueError("CHAT_COOLDOWN_HOURS must be more than 0 and at most 168.")
+        if self.chat_identity_secret and len(self.chat_identity_secret) < 32:
+            raise ValueError("CHAT_IDENTITY_SECRET must be at least 32 characters.")
+        if self.cookie_secure not in {"auto", "true", "false"}:
+            raise ValueError("COOKIE_SECURE must be auto, true or false.")
         if self.anthropic_effort not in {"low", "medium", "high"}:
             raise ValueError("ANTHROPIC_EFFORT must be low, medium or high.")
         self.explain_scope = self.explain_scope or ("flagged" if self.hosted else "all")
@@ -136,16 +173,6 @@ class Settings:
                 or "\r" in ancestor or "\n" in ancestor
             ):
                 raise ValueError("FRAME_ANCESTORS must contain exact HTTPS origins or 'none'.")
-        parsed = urlparse(self.llm_base_url)
-        host = parsed.hostname or ""
-        allowed = host in {"localhost", "ollama", "host.docker.internal", "llama"}
-        try:
-            address = ipaddress.ip_address(host)
-            allowed = address.is_private or address.is_loopback
-        except ValueError:
-            pass
-        if not allowed or parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
-            raise ValueError("LLM_BASE_URL must be a local/private inference endpoint.")
         if self.jurisdiction not in {"india", "default"}:
             raise ValueError("Choose india or default jurisdiction.")
 

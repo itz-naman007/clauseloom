@@ -55,15 +55,10 @@ def test_settings_for_hosted_provider():
     hosted = Settings(provider="anthropic", explain_scope="")
     assert hosted.hosted and hosted.explain_scope == "flagged" and hosted.force_redaction
     assert hosted.model_name == "claude-haiku-5-5"
-    local = Settings(provider="local", explain_scope="")
-    assert local.explain_scope == "all" and not local.force_redaction
     with pytest.raises(ValueError):
         Settings(provider="openai")
     with pytest.raises(ValueError):
         Settings(provider="anthropic", anthropic_effort="max")
-    # Opting into the hosted API does not relax the local-endpoint check for LLM_BASE_URL.
-    with pytest.raises(ValueError):
-        Settings(provider="anthropic", llm_base_url="https://api.example.com")
 
 
 def test_explain_uses_structured_output(monkeypatch):
@@ -115,6 +110,7 @@ def test_flagged_scope_sends_only_flagged_clauses_and_forces_redaction(monkeypat
         return None
 
     monkeypatch.setattr(settings, "explain_scope", "flagged")
+    monkeypatch.setattr(settings, "explain_mode", "auto")
     monkeypatch.setattr(settings, "force_redaction", True)
     monkeypatch.setattr(settings, "provider", "anthropic")
     monkeypatch.setattr("app.core.pipeline.model.explain", explain)

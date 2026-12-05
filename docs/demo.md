@@ -9,7 +9,7 @@ can take several minutes, so allow extra time if you want to show a fresh run.
 
 1. **Start with the contract.** Choose the rental sample and show how clause
    results arrive as processing continues. Explain that rules find supported
-   patterns and the local model supplies explanations.
+   patterns and the Groq API supplies explanations on request.
 2. **Read a finding in context.** Open the deposit finding, follow its clause
    link and compare the explanation with the highlighted source. Show any
    rule-only label so the audience can distinguish the fallback from AI output.

@@ -4,7 +4,6 @@ import os
 import subprocess
 import sys
 
-os.environ.setdefault("LLM_BASE_URL", "http://127.0.0.1:11434")
 api = subprocess.Popen(
     [
         sys.executable,

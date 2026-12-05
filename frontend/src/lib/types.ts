@@ -46,7 +46,13 @@ export type Summary = {
   top_flags: Flag[];
 };
 
-export type Info = { filename: string; doc_type: string; clause_count: number; warnings: string[]; model: string };
+export type Info = {
+  filename: string;
+  doc_type: string;
+  clause_count: number;
+  warnings: string[];
+  lang?: string;
+};
 
 /** GET /api/health */
 export type Health = {
@@ -58,6 +64,7 @@ export type Health = {
   provider?: string;
   provider_name?: string;
   redaction_required?: boolean;
+  chat_available?: boolean;
 };
 
 export const weights = { high: 15, medium: 7, low: 2 };

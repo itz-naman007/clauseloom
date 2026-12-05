@@ -137,10 +137,15 @@ def test_guard():
     assert not grounded({"evidence_quote": "unlimited liability"}, source)
 
 
-def test_local_endpoints_only():
-    with pytest.raises(ValueError):
-        Settings(llm_base_url="https://api.openai.com/v1")
-    assert Settings(llm_base_url="http://ollama:11434")
+def test_groq_is_the_default_provider_and_ollama_is_gone():
+    default = Settings()
+    assert default.provider == "openai_compatible" and default.provider_name == "Groq"
+    assert default.hosted_model == "openai/gpt-oss-120b" and default.hosted_reasoning_effort == "low"
+    assert Settings(provider="groq").provider == "openai_compatible"
+    assert Settings(hosted_model="qwen/qwen3.8-27b").hosted_reasoning_effort == ""
+    with pytest.raises(ValueError, match="groq or anthropic"):
+        Settings(provider="local")
+    assert not hasattr(default, "llm_base_url")
 
 
 def test_doctype():

@@ -11,7 +11,6 @@ export default function Brand({ compact = false }: { compact?: boolean }) {
         </span>
       )}
       clause<span className="brand-light">loom</span>
-      {!compact && <span className="beta">BETA</span>}
     </a>
   );
 }

@@ -47,7 +47,7 @@ leave an in-flight parser thread running until it finishes.
 | Capacity | Measure latency and memory under the expected concurrency on the chosen host |
 | Operations | Set up liveness/readiness monitoring, an operator contact and incident handling; exclude document content and bearer session URLs from logs |
 | Privacy (hosted mode) | Complete and legally review `frontend/public/privacy.html` (DPDP Act 2023), confirm Anthropic's data terms for your account, and remove the draft banner |
-| API cost | Set a spend limit for the Anthropic account and monitor usage; flagged-only scope and the per-IP rate limit bound the number of calls per visitor |
+| API cost and quota | Watch usage in the Groq console (or set a spend limit on a paid plan); flagged-only scope, per-IP explain/chat limits and the daily site caps bound the number of calls |
 
 ## Trial deployment constraints
 
@@ -55,7 +55,7 @@ Keep one API worker and one replica. Session state is not shared or persisted,
 so reviews disappear when the service restarts, sleeps or rebuilds. Do not enable
 autoscaling without changing session storage and routing.
 
-Keep Ollama private and set `ALLOWED_ORIGINS` to the actual app origin. Start with
+Keep `GROQ_API_KEY` in the host's secret store and set `ALLOWED_ORIGINS` to the actual app origin. Start with
 fictional samples and confirm `/api/ready` before running acceptance checks.
 The [deployment guide](deployment.md) contains the commands, resource profiles
 and provider-specific settings.

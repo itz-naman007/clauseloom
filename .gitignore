@@ -18,8 +18,6 @@ dist/
 .env.*
 !.env.example
 *.env
-!deploy/gpu.env
-!deploy/low-resource.env
 !deploy/groq.env
 !deploy/hosted.env
 *.pem
@@ -29,6 +27,11 @@ dist/
 .aws/
 .codex/
 .agents/
+
+# Server state (chat quota counters and the generated identity secret)
+var/
+*.sqlite3
+*.sqlite3-*
 
 # QA outputs, model weights and local experiments
 *.log

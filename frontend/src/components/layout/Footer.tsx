@@ -34,7 +34,7 @@ export default function Footer({ t, active, health, hosted, providerName, onPriv
       </nav>
       <div className="footer-status">
         <span className={`dot ${ready ? '' : 'warn'}`} />
-        {health?.model || 'Local SLM'} · {status()}
+        {status()}
         <Leaf size={14} />
       </div>
     </footer>

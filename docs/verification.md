@@ -14,9 +14,9 @@ GitHub Actions run; hosted acceptance testing is still pending.
 | Mobile layout | No horizontal overflow at a 390 CSS-pixel viewport |
 | Report rendering | Mixed English/Hindi glyphs checked visually |
 
-## CPU review trial
+## CPU review trial (historical)
 
-With the bundled `qwen2.5:1.5b` model and a limit of two CPUs / 4 GB RAM, the
+Recorded before local Ollama inference was removed in favour of the Groq API. With the then-bundled `qwen2.5:1.5b` model and a limit of two CPUs / 4 GB RAM, the
 fictional rental sample completed in **111.5 seconds**. It produced 11 clauses,
 14 flags and seven AI explanations that passed the output checks. PDF export
 and session deletion also passed. This is one observed run, not a latency target

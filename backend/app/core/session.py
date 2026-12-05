@@ -19,6 +19,8 @@ class Session:
     deleted: bool = False
     reserved: int = 0
     explaining: set = field(default_factory=set)  # clause IDs with an "Explain this clause" request in flight
+    chat: list = field(default_factory=list)  # the last few {"question", "answer"} exchanges with the assistant
+    chatting: bool = False  # one assistant answer at a time per session
 
     def emit(self, event, data):
         if self.deleted:
@@ -57,6 +59,7 @@ class SessionStore:
             session.result.clear()
             session.events.clear()
             session.cache.clear()
+            session.chat.clear()
             session.changed.set()
 
     def purge(self):

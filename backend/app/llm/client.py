@@ -12,7 +12,23 @@ from .guard import neutralize, grounded
 PROMPTS = Path(__file__).parent / "prompts"
 
 
-class LocalModel:
+def api_key():
+    """The Groq key, from the server's environment only. Never logged, returned or sent to the browser."""
+    return os.getenv("GROQ_API_KEY") or os.getenv("HOSTED_LLM_API_KEY", "")
+
+
+class ChatError(Exception):
+    """A chat request the provider could not answer. `kind` picks the message the visitor sees."""
+
+    def __init__(self, kind, retry_after=None):
+        super().__init__(kind)
+        self.kind = kind  # "unconfigured", "auth", "rate_limit" or "unavailable"
+        self.retry_after = retry_after
+
+
+class BaseModel:
+    """Shared prompts, schemas and grounding checks. Subclasses supply the transport for one hosted API."""
+
     def __init__(self):
         self.semaphore = asyncio.Semaphore(settings.concurrency)
         self.loaded = False
@@ -20,18 +36,15 @@ class LocalModel:
         self.inference_ready = False
 
     async def available(self):
-        if not settings.llm_enabled:
-            return False
-        try:
-            async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
-                compat = settings.llm_base_url.rstrip("/").endswith("/v1")
-                response = await client.get(settings.llm_base_url.rstrip("/") + ("/models" if compat else "/api/tags"))
-                response.raise_for_status()
-                models = response.json().get("data" if compat else "models", [])
-                self.loaded = any(item.get("id" if compat else "name") == settings.model for item in models)
-        except Exception:
-            self.loaded = False
-        return self.loaded
+        raise NotImplementedError
+
+    async def _request(self, system, user, schema):
+        raise NotImplementedError
+
+    async def chat_stream(self, messages):
+        """Yield the assistant's answer as text chunks."""
+        raise NotImplementedError
+        yield  # pragma: no cover
 
     async def warm(self):
         try:
@@ -42,7 +55,7 @@ class LocalModel:
                     {"type": "object", "properties": {"hello": {"type": "string"}}, "required": ["hello"]},
                 )
         except Exception:
-            self.loaded = False
+            pass
         finally:
             self.warming = False
 
@@ -54,43 +67,6 @@ class LocalModel:
             raise
         self.inference_ready = True
         return result
-
-    async def _request(self, system, user, schema):
-        async with self.semaphore:
-            async with httpx.AsyncClient(timeout=settings.timeout, trust_env=False) as client:
-                base = settings.llm_base_url.rstrip("/")
-                messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-                if base.endswith("/v1"):
-                    response = await client.post(
-                        base + "/chat/completions",
-                        json={
-                            "model": settings.model,
-                            "messages": messages,
-                            "temperature": 0.1,
-                            "max_tokens": 650,
-                            "response_format": {
-                                "type": "json_schema",
-                                "json_schema": {"name": "explanation", "strict": True, "schema": schema},
-                            },
-                        },
-                    )
-                    response.raise_for_status()
-                    return response.json()["choices"][0]["message"]["content"]
-                response = await client.post(
-                    base + "/api/chat",
-                    json={
-                        "model": settings.model,
-                        "messages": messages,
-                        "stream": False,
-                        "format": schema,
-                        "options": {
-                            "temperature": 0.1, "num_ctx": settings.context, "num_predict": 650,
-                            **({"num_thread": settings.threads} if settings.threads else {}),
-                        },
-                    },
-                )
-                response.raise_for_status()
-                return response.json()["message"]["content"]
 
     async def explain(self, clause, flags, doc_type, lang):
         if not settings.llm_enabled or not self.loaded:
@@ -200,15 +176,15 @@ def _strict_schema(schema):
     return schema
 
 
-class AnthropicModel(LocalModel):
-    """Hosted Claude API provider. Same prompts, schema and grounding checks as the local model; only transport differs."""
+class AnthropicModel(BaseModel):
+    """Hosted Claude API provider. Same prompts, schema and grounding checks as Groq; only the transport differs."""
 
     CHECK_SECONDS = 300
     RETRY_SECONDS = 15
 
     def __init__(self):
         super().__init__()
-        import anthropic  # imported lazily so local-only deployments do not need the package configured
+        import anthropic  # imported lazily so Groq-only deployments do not need the package configured
 
         self._anthropic = anthropic
         # Credentials come from ANTHROPIC_API_KEY (or another SDK-supported source); never from code or logs.
@@ -253,8 +229,27 @@ class AnthropicModel(LocalModel):
             raise RuntimeError(f"Claude stopped with {response.stop_reason}")
         return next(block.text for block in response.content if block.type == "text")
 
+    async def chat_stream(self, messages):
+        anthropic = self._anthropic
+        system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+        turns = [m for m in messages if m["role"] != "system"]
+        try:
+            async with self.semaphore:
+                async with self.client.messages.stream(
+                    model=settings.anthropic_model, max_tokens=settings.chat_max_tokens, system=system, messages=turns,
+                ) as stream:
+                    async for text in stream.text_stream:
+                        yield text
+        except anthropic.RateLimitError:
+            raise ChatError("rate_limit") from None
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+            self.loaded = False
+            raise ChatError("auth") from None
+        except anthropic.APIError:
+            raise ChatError("unavailable") from None
 
-class HostedOpenAIModel(LocalModel):
+
+class HostedOpenAIModel(BaseModel):
     """OpenAI-compatible hosted API (e.g. Groq, Hugging Face router), restricted to an allowlisted HTTPS host.
 
     Safeguards: the key is sent only as an Authorization header to the configured host; redirects are never
@@ -274,14 +269,14 @@ class HostedOpenAIModel(LocalModel):
         self._transport = None  # tests inject httpx.MockTransport here
 
     def _client(self):
-        key = os.getenv("HOSTED_LLM_API_KEY", "")
+        key = api_key()
         return httpx.AsyncClient(
             base_url=settings.hosted_url.rstrip("/") + "/", timeout=settings.timeout, trust_env=False,
             follow_redirects=False, headers={"Authorization": f"Bearer {key}"}, transport=self._transport,
         )
 
     async def available(self):
-        if not settings.llm_enabled or not os.getenv("HOSTED_LLM_API_KEY"):
+        if not settings.llm_enabled or not api_key():
             self.loaded = False
             return False
         ttl = self.CHECK_SECONDS if self.loaded else self.RETRY_SECONDS
@@ -376,5 +371,63 @@ class HostedOpenAIModel(LocalModel):
             raise RuntimeError(f"Hosted model stopped with {choice.get('finish_reason')}")
         return choice["message"]["content"]
 
+    MAX_CHAT_CHARS = 16000
 
-model = {"anthropic": AnthropicModel, "openai_compatible": HostedOpenAIModel}.get(settings.provider, LocalModel)()
+    async def chat_stream(self, messages):
+        """Stream a chat answer over server-sent events from the OpenAI-compatible endpoint.
+
+        Errors become ChatError with a kind only: response bodies and headers (which hold the key) never leave here.
+        """
+        if not settings.llm_enabled or not api_key():
+            raise ChatError("unconfigured")
+        body = {
+            "model": settings.hosted_model,
+            "messages": messages,
+            "temperature": 0.3,
+            "max_completion_tokens": settings.chat_max_tokens,
+            "stream": True,
+        }
+        if settings.hosted_reasoning_effort:
+            # Reasoning models: think briefly and send only the final answer.
+            body["reasoning_effort"] = settings.hosted_reasoning_effort
+            body["include_reasoning"] = False
+        async with self.semaphore:
+            try:
+                await self._wait_for_capacity()
+            except RuntimeError:
+                raise ChatError("rate_limit", round(self.paused_until - time.monotonic())) from None
+            try:
+                async with self._client() as client:
+                    async with client.stream("POST", "chat/completions", json=body) as response:
+                        self._track_budget(response)
+                        if response.status_code in (401, 403):
+                            self.loaded = False
+                            raise ChatError("auth")
+                        if response.status_code == 429:
+                            self._pause(response)
+                            raise ChatError("rate_limit", round(self.paused_until - time.monotonic()))
+                        if response.status_code != 200:
+                            raise ChatError("unavailable")
+                        self.loaded = self.inference_ready = True
+                        sent = 0
+                        async for line in response.aiter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == "[DONE]":
+                                break
+                            chunk = json.loads(data)
+                            if chunk.get("error"):
+                                raise ChatError("unavailable")
+                            choices = chunk.get("choices") or [{}]
+                            text = (choices[0].get("delta") or {}).get("content")
+                            if text:
+                                sent += len(text)
+                                yield text
+                            if sent > self.MAX_CHAT_CHARS:
+                                break
+            except (httpx.HTTPError, json.JSONDecodeError):
+                raise ChatError("unavailable") from None
+
+
+model = AnthropicModel() if settings.provider == "anthropic" else HostedOpenAIModel()
