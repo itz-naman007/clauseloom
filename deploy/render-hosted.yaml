@@ -1,4 +1,4 @@
-# Website deployment with the hosted Claude API. Uses the root Dockerfile (no bundled Ollama, smaller image).
+# Website deployment with the hosted Claude API instead of Groq. Uses the root Dockerfile.
 # Set ANTHROPIC_API_KEY and ALLOWED_ORIGINS as secrets in the Render dashboard; never commit them.
 services:
   - type: web

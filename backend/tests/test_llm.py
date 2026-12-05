@@ -1,7 +1,7 @@
 import json
 import pytest
 import httpx
-from app.llm.client import LocalModel
+from app.llm.client import BaseModel
 from app.models import Clause
 from app.config import settings
 
@@ -18,7 +18,7 @@ VALID = {
 
 @pytest.mark.asyncio
 async def test_inference_failure_clears_readiness(monkeypatch):
-    client = LocalModel()
+    client = BaseModel()
 
     async def success(*args):
         return '{"hello":"hi"}'
@@ -39,7 +39,7 @@ async def test_inference_failure_clears_readiness(monkeypatch):
 @pytest.mark.asyncio
 async def test_schema_repair_and_grounding(monkeypatch):
     monkeypatch.setattr(settings, "llm_enabled", True)
-    client = LocalModel()
+    client = BaseModel()
     client.loaded = True
     outputs = iter(["not json", json.dumps(VALID)])
 
@@ -59,7 +59,7 @@ async def test_schema_repair_and_grounding(monkeypatch):
 @pytest.mark.asyncio
 async def test_prompt_delimiters(monkeypatch):
     monkeypatch.setattr(settings, "llm_enabled", True)
-    client = LocalModel()
+    client = BaseModel()
     client.loaded = True
 
     async def request(system, user, schema):

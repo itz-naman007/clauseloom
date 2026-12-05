@@ -123,7 +123,7 @@ async def analyze(session, data, filename, requested_type, lang, redact_pii):
             "pages": pages,
             "clause_count": len(clauses),
             "warnings": warnings,
-            "model": settings.model,
+            "model": settings.model_name,
             "lang": lang,
             "redacted": redact_pii,
             "jurisdiction": settings.jurisdiction,

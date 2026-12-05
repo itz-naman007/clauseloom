@@ -28,7 +28,7 @@ Fixes made:
 
 Each fix has a paraphrased positive and contrast case in `scripts/create_corpus.py`.
 
-## Local model results (Service Agreement, 22 clauses, CPU, Ollama)
+## Earlier local model results (Service Agreement, 22 clauses, CPU, Ollama; local inference has since been removed)
 
 | Model | Clauses passing the grounding check | Time per clause |
 |---|---:|---:|

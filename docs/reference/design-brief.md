@@ -43,12 +43,13 @@ so extraction quality affects the rest of the review.
 ## Technical choices and tradeoffs
 
 The React interface talks to FastAPI. Deterministic rules select findings and
-severity; a small model served through Ollama explains them. Model output is
-checked for schema, source quotes and numeric consistency before display.
+severity; a model on the Groq API explains them and answers questions in the
+contract assistant. Model output is checked for schema, source quotes and numeric
+consistency before display.
 
-Self-hosted inference avoids an external AI inference API, but requires enough
-host memory and CPU or GPU capacity. Small models can be slow or fail output
-checks. Rule-only results keep the review usable when explanations are unavailable.
+A hosted API keeps the server small and responses fast, but sends redacted clause
+text to an external provider and is subject to its rate limits. Rule-only results
+keep the review usable when explanations are unavailable.
 
 Memory-only sessions avoid a persistent document store, but require a single
 worker and replica and are lost on restart. Hindi explanations improve language

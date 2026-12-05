@@ -38,7 +38,8 @@ def clauses(client, sid):
 
 def test_defaults():
     assert Settings(provider="anthropic").explain_mode == "on_demand"
-    assert Settings(provider="local").explain_mode == "auto"
+    assert Settings().explain_mode == "on_demand"
+    assert Settings(explain_mode="auto").explain_mode == "auto"
     with pytest.raises(ValueError):
         Settings(explain_mode="sometimes")
 

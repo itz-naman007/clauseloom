@@ -1,20 +1,21 @@
 # Architecture and API reference
 
 ClauseLoom has three main parts: a React browser client, one FastAPI process
-and a self-hosted inference service. Reviews live in memory; there is no database
+and the Groq API for explanations and the contract assistant. Reviews live in memory; there is no database
 or durable job queue. Run commands from the repository root.
 
 ## Components
 
 | Component | Responsibility | Main files |
 | --- | --- | --- |
-| Browser client | Upload/sample selection, language, theme, streamed dashboard, filters and deletion | `frontend/src/pages/App.tsx`, `frontend/src/components/{layout,landing,review}/`, `frontend/src/styles/` |
+| Browser client | Upload/sample selection, language, theme, streamed dashboard, filters, contract assistant and deletion | `frontend/src/pages/App.tsx`, `frontend/src/components/{layout,landing,review}/`, `frontend/src/styles/` |
 | API boundary | Input limits, origins, security headers, routes, SSE and lifespan tasks | `backend/app/main.py`, `backend/app/core/body_limit.py` |
 | Extraction | Validate content signatures; extract PDF/DOCX/TXT or perform OCR | `backend/app/core/extract.py`, `backend/app/core/ocr.py` |
 | Preparation | Optional identifier redaction, contract classification and source offsets | `backend/app/core/redact.py`, `doctype.py`, `segment.py` |
 | Rule engine | Clause findings, missing-protection checks and initial key terms | `backend/app/rules/engine.py`, `india.yaml`, `default.yaml` |
 | Pipeline | Coordinate extraction, rules, concurrent clause tasks, explanations and scoring | `backend/app/core/pipeline.py` |
-| Model adapter | Ollama/OpenAI-compatible local HTTP calls, concurrency and warmup | `backend/app/llm/client.py` |
+| Model adapter | Groq (OpenAI-compatible HTTPS) or Claude API calls, streaming chat, rate-limit pauses, concurrency and warmup | `backend/app/llm/client.py` |
+| Contract assistant | Clause retrieval, chat prompt with findings and key terms, history | `backend/app/core/chat.py`, `frontend/src/components/review/ChatPanel.tsx`, `frontend/src/lib/chat.ts` |
 | Output validation | Typed JSON schema, exact-source quote and numeric grounding | `backend/app/models.py`, `backend/app/llm/guard.py` |
 | Session store | Bearer tokens, memory reservations, result/cache/event state and expiry | `backend/app/core/session.py` |
 | PDF export | In-memory reports with Latin and Devanagari fonts | `backend/app/report/pdf.py` |
@@ -31,7 +32,7 @@ sequenceDiagram
     participant API as FastAPI
     participant Store as Memory store
     participant CPU as Extraction and rules
-    participant LLM as Local model
+    participant LLM as Groq API
 
     UI->>API: POST /api/analyze (file and settings)
     API->>API: Body/origin/rate checks
@@ -43,7 +44,7 @@ sequenceDiagram
     CPU->>Store: Document info and status events
     loop Per clause
         CPU->>CPU: Detect deterministic flags
-        CPU->>LLM: Bounded JSON explanation request
+        CPU->>LLM: Bounded JSON explanation request (auto mode, or on request)
         LLM-->>CPU: Candidate explanation
         CPU->>CPU: Schema, quote and numeric checks
         CPU->>Store: Grounded or rule-only clause result
@@ -51,6 +52,9 @@ sequenceDiagram
     end
     CPU->>Store: Key terms, score and done event
     Store-->>UI: SSE key_terms / summary / done
+    UI->>API: POST /api/analyze/{sid}/chat (question)
+    API->>LLM: Matching clauses, findings, history (stream)
+    LLM-->>UI: NDJSON sources / delta / done
     UI->>API: GET report.pdf or DELETE session
 ```
 
@@ -61,10 +65,10 @@ sequenceDiagram
 3. Native extraction runs in a worker thread. PDFium calls share a lock because
    PDFium does not support concurrent calls across threads. Tesseract has a
    per-call OCR timeout.
-4. Optional redaction happens before classification, segmentation and inference.
+4. Redaction (mandatory, because text is sent to a hosted API) happens before classification, segmentation and inference.
    Clause offsets refer to the analyzed text, including any redaction changes.
-5. Contract classification uses deterministic detection first; the local model
-   may classify an otherwise unknown opening excerpt. Unknown types receive no
+5. Contract classification uses deterministic detection; with the default
+   `flagged` scope no excerpt is sent to the model for classification. Unknown types receive no
    specialized rental/freelance rules.
 6. Clause tasks run concurrently, but a global semaphore bounds model requests.
    Rule findings are calculated before a model explanation is requested.
@@ -93,7 +97,15 @@ matched configured rule is displayed as low risk, which is not a safety finding.
 Quote/numeric checks do not validate legal interpretation or semantic accuracy.
 
 Per-session explanation caching uses a hash of clause text, language and document
-type. Certain unflagged signature/definition clauses skip inference. The model
+type.
+
+The contract assistant ranks clauses by word overlap with the question (plus the
+previous question, so follow-ups work), gives flagged clauses a small boost and
+honours "clause N" references. It sends up to four clauses of 1,500 characters,
+all rule findings, key terms and the last five exchanges. Clause text is
+neutralized the same way as for explanations, and the system prompt tells the
+model to answer only from that material, cite clauses and avoid new numbers. The
+history is kept on the server so a client cannot forge earlier answers. Certain unflagged signature/definition clauses skip inference. The model
 does not receive the entire document for an individual explanation.
 
 The score is:
@@ -118,9 +130,12 @@ holding a session ID grants access to that review, without a separate login.
 | GET | `/api/analyze/{sid}` | 202 while processing, 200 for a completed result, 422 for a failed analysis |
 | DELETE | `/api/analyze/{sid}` | Cancel the task and clear session results, events and cache |
 | GET | `/api/analyze/{sid}/report.pdf` | PDF download; 409 before the review is complete |
+| POST | `/api/analyze/{sid}/explain/{clause}` | Explain one flagged clause on request |
+| POST | `/api/analyze/{sid}/chat` | JSON `{question, lang}`; streams NDJSON `sources`, `delta`…, then `done` or `error` (`kind`: `rate_limit`, `auth`, `unavailable`, `unconfigured`). 409 before the review is complete or while an answer is in progress, 429 over the chat limits, 503 without a key |
+| DELETE | `/api/analyze/{sid}/chat` | Forget the assistant conversation |
 | GET | `/api/sample/{kind}` | Fictional `rental` or `freelance` TXT sample |
 | GET | `/api/health` | API liveness and current model/session-limit information |
-| GET | `/api/ready` | 200 when the model is available and inference has succeeded; otherwise 503 |
+| GET | `/api/ready` | 200 when the Groq API is reachable and a request has succeeded; otherwise 503 |
 
 The upload fields are `file`, `doc_type` (`auto`, `rental`, `freelance`), `lang`
 (`en`, `hi`) and `redact_pii` (boolean). Invalid/deleted/expired session IDs return
@@ -140,8 +155,8 @@ FastAPI's interactive API documentation routes are disabled.
 | `error` | A user-facing failure message |
 
 Stored events have increasing IDs. Reconnecting clients can request only events
-after `Last-Event-ID`. Waiting notices and keepalive pings keep long CPU inference
-connections active. The React client closes its stream after completion or error.
+after `Last-Event-ID`. Waiting notices and keepalive pings keep long-running
+connections (OCR, rate-limit waits) active. The React client closes its stream after completion or error.
 
 ## State and resource limits
 
@@ -153,8 +168,8 @@ may finish before releasing its buffers.
 
 Each admitted session reserves a conservative budget for input, extracted text,
 results and replay duplication. `MAX_MEMORY_MB` is this reservation budget, not a
-measurement or hard cap on the whole Python/model process. Compose separately
-limits the API container to 1 GB; Ollama has its own memory requirements.
+measurement or hard cap on the whole Python process. Compose separately
+limits the container to 1 GB.
 
 | Limit | Default behavior |
 | --- | --- |
@@ -180,12 +195,15 @@ configuration; local Python does not load that file automatically.
 
 | Variable | Python default | Notes |
 | --- | --- | --- |
-| `LLM_BASE_URL` | `http://127.0.0.1:11434` | Compose overrides to `http://ollama:11434`; public inference endpoints are rejected |
-| `LLM_MODEL` | `qwen2.5:3b-instruct` | Exact installed model tag |
+| `LLM_PROVIDER` | `groq` | `groq` or `anthropic` |
+| `GROQ_API_KEY` | none | Server-side secret; also accepted as `HOSTED_LLM_API_KEY` |
+| `HOSTED_LLM_MODEL` | `openai/gpt-oss-120b` | Groq model ID |
+| `HOSTED_LLM_REASONING_EFFORT` | `low` for gpt-oss | Empty for non-reasoning models |
 | `LLM_CONCURRENCY` | `2` | Global model request semaphore, minimum 1 |
-| `LLM_NUM_CTX` | `4096` | Ollama context option |
-| `LLM_NUM_THREADS` | `0` | 0 leaves server thread selection unchanged; match a CPU quota when setting explicitly |
-| `LLM_TIMEOUT` | `60` | Individual HTTP request timeout; queueing and total review time can be longer |
+| `LLM_TIMEOUT` | `30` | Individual HTTP request timeout; queueing and total review time can be longer |
+| `CHAT_RATE_LIMIT` | `40/hour` | Assistant questions per visitor IP |
+| `CHAT_DAILY_LIMIT` | `0` (off) | Assistant questions per site per 24 hours |
+| `CHAT_MAX_TOKENS` | `1200` | Longest assistant answer |
 | `LLM_ENABLED` | `true` | Direct environment switch for deliberate rule-only testing |
 | `MAX_UPLOAD_MB` | `10` | File size limit |
 | `MAX_PAGES` | `30` | PDF page limit |
@@ -202,9 +220,8 @@ service uses fixed port 8080. `REPORT_FONT` and `REPORT_HINDI_FONT` can override
 the Latin and Devanagari TTF/TTC report fonts. Docker installs Noto fonts; Windows
 uses Nirmala where available. HarfBuzz shapes Devanagari runs.
 
-For a local OpenAI-compatible llama.cpp service, set `LLM_BASE_URL` to a private
-URL ending in `/v1`. The adapter expects `/models`, `/chat/completions` and JSON
-schema response formatting. This path has not been live-tested here.
+The full list of Groq, explanation and rate-limit settings is in `.env.example`
+and the [deployment guide](deployment.md#groq-api).
 
 ## Security and operating limits
 

@@ -1,4 +1,4 @@
-"""Reproducible rules and optional local-model evaluation. No remote inference."""
+"""Reproducible rules evaluation, plus an optional comparison of Groq models (`--models`, needs GROQ_API_KEY)."""
 
 import argparse
 import asyncio
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from app.config import settings  # noqa: E402
 from app.rules.engine import detect_flags  # noqa: E402
-from app.llm.client import LocalModel  # noqa: E402
+from app.llm.client import HostedOpenAIModel  # noqa: E402
 from app.models import Explanation  # noqa: E402
 from app.llm.guard import grounded, neutralize  # noqa: E402
 
@@ -44,15 +44,16 @@ async def evaluate(args):
         "",
         "Unit tests cover document-wide missing-protection checks separately from this clause-level corpus.",
         "",
-        "## Local model comparison",
+        "## Groq model comparison",
         "",
         "| Model | Clauses | Schema validity (first attempt) | Grounded outputs | Risk agreement | Seconds/clause |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for name in args.models:
-        settings.model = name
+        settings.hosted_model = name
+        settings.hosted_reasoning_effort = "low" if "gpt-oss" in name else ""
         settings.llm_enabled = True
-        client = LocalModel()
+        client = HostedOpenAIModel()
         if not await client.available():
             lines.append(f"| {name} | Not run — model unavailable | — | — | — | — |")
             continue

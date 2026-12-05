@@ -9,14 +9,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, UploadFile, File, Form, Request, HTTPException
-from fastapi.responses import JSONResponse, Response, FileResponse
+from fastapi.responses import JSONResponse, Response, FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 from .config import settings
 from .core.session import store
 from .core.pipeline import analyze, explain_on_request, NotExplainable
-from .llm.client import model
+from .core.chat import build_messages
+from .llm.client import model, api_key, ChatError
 from .report.pdf import make_report
 from .core.body_limit import BodyLimit
 
@@ -28,6 +30,8 @@ logger = logging.getLogger("clauseloom")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 limits = defaultdict(deque)
 explain_limits = defaultdict(deque)
+chat_limits = defaultdict(deque)
+chat_daily = deque()  # timestamps of assistant questions across all visitors, for CHAT_DAILY_LIMIT
 explain_daily = deque()  # timestamps of explain requests across all visitors, for EXPLAIN_DAILY_LIMIT
 
 
@@ -38,7 +42,7 @@ async def lifespan(app):
             await asyncio.sleep(15)
             store.purge()
             now = time.monotonic()
-            for table in (limits, explain_limits):
+            for table in (limits, explain_limits, chat_limits):
                 for ip in list(table):
                     if not table[ip] or now - table[ip][-1] > 3600:
                         del table[ip]
@@ -237,6 +241,77 @@ async def explain(sid: str, clause_id: str, request: Request):
     return item
 
 
+class ChatQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    lang: Literal["en", "hi"] | None = None
+
+
+def chat_ready():
+    return settings.llm_enabled and (settings.provider == "anthropic" or bool(api_key()))
+
+
+@app.post("/api/analyze/{sid}/chat")
+async def chat(sid: str, body: ChatQuestion, request: Request):
+    """Answer a question about the analysed contract, streamed as NDJSON: sources, then text deltas, then done/error."""
+    session = get_session(sid)
+    if not session.done or not session.result.get("summary"):
+        raise HTTPException(409, "Please wait for analysis to finish.")
+    if not chat_ready():
+        raise HTTPException(503, "The contract assistant is not configured on this server.")
+    question = " ".join(body.question.split())
+    if not question:
+        raise HTTPException(422, "Please type a question.")
+    ip = client_ip(request)
+    now = time.monotonic()
+    bucket = chat_limits[ip]
+    while bucket and now - bucket[0] > 3600:
+        bucket.popleft()
+    if len(bucket) >= settings.chat_rate_limit or len(chat_limits) > 10000:
+        raise HTTPException(429, "Too many questions. Please try again later.")
+    while chat_daily and now - chat_daily[0] > 86400:
+        chat_daily.popleft()
+    if settings.chat_daily_limit and len(chat_daily) >= settings.chat_daily_limit:
+        raise HTTPException(429, "Today's assistant limit for this site has been reached. Please try again tomorrow.")
+    if session.chatting:
+        raise HTTPException(409, "Please wait for the current answer to finish.")
+    bucket.append(now)
+    chat_daily.append(now)
+    lang = body.lang or session.result["doc_info"].get("lang", "en")
+    messages, sources = build_messages(session.result, question, session.chat, lang)
+    session.chatting = True
+
+    async def lines():
+        answer = []
+        try:
+            yield json.dumps({"type": "sources", "sources": sources}) + "\n"
+            async for text in model.chat_stream(messages):
+                if session.deleted or await request.is_disconnected():
+                    return
+                answer.append(text)
+                yield json.dumps({"type": "delta", "text": text}, ensure_ascii=False) + "\n"
+            if not answer:
+                raise ChatError("unavailable")
+            session.chat = [*session.chat, {"question": question, "answer": "".join(answer)}][-settings.chat_history:]
+            yield json.dumps({"type": "done"}) + "\n"
+        except ChatError as exc:
+            logger.info(json.dumps({"event": "chat_error", "kind": exc.kind}))
+            yield json.dumps({"type": "error", "kind": exc.kind, "retry_after": exc.retry_after, "partial": bool(answer)}) + "\n"
+        except Exception:
+            logger.info(json.dumps({"event": "chat_error", "kind": "internal"}))
+            yield json.dumps({"type": "error", "kind": "unavailable", "partial": bool(answer)}) + "\n"
+        finally:
+            session.chatting = False
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+
+
+@app.delete("/api/analyze/{sid}/chat")
+async def forget_chat(sid: str):
+    """Start a new conversation: the assistant forgets earlier questions in this session."""
+    get_session(sid).chat.clear()
+    return {"cleared": True}
+
+
 @app.delete("/api/analyze/{sid}")
 async def delete(sid: str):
     get_session(sid)
@@ -272,6 +347,7 @@ async def health():
         "explain_mode": settings.explain_mode,
         "redaction_required": settings.force_redaction,
         "model_loaded": model.loaded and model.inference_ready,
+        "chat_available": chat_ready(),
         "warming": model.warming,
         "session_ttl_min": settings.ttl // 60,
         "max_upload_mb": settings.max_upload // 1024 // 1024,

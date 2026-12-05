@@ -5,8 +5,8 @@
 ClauseLoom helps tenants and freelancers read a contract before signing. Upload
 a document, review flagged clauses alongside the source text, and leave with
 questions to ask the other party. The app combines configurable screening rules
-with English or Hindi explanations from either a self-hosted language model or,
-for public websites, the hosted Claude API.
+with English or Hindi explanations from the Groq API, and a contract assistant
+that answers follow-up questions about the uploaded document.
 
 ClauseLoom provides information, not legal advice. Its score reflects matched
 rules; a low score does not mean a contract is safe.
@@ -17,6 +17,8 @@ rules; a low score does not mean a contract is safe.
 - Screens rental and freelance agreements for supported risk patterns.
 - Streams clause results, key terms and suggested negotiation questions.
 - Checks model explanations against source quotes and numeric values.
+- Answers questions about the contract in a streaming chat, citing the clauses it
+  used; citations jump to the clause in the review.
 - Exports a PDF report and lets the user delete an active review.
 - Supports English/Hindi explanations, light/dark themes and mobile layouts.
 
@@ -24,51 +26,49 @@ Where text is processed depends on `LLM_PROVIDER`:
 
 | Provider | What leaves the server | Use for |
 | --- | --- | --- |
-| `local` (default) | Nothing. Explanations come from Ollama or another local/private endpoint. | Development, offline or private installs |
-| `anthropic` | Only clauses a screening rule flags, after mandatory redaction, sent to the Claude API (`claude-haiku-5-5` by default). | Public websites that need fast responses under concurrent use |
-| `openai_compatible` | The same flagged, redacted clauses, sent to an allowlisted OpenAI-compatible API such as Groq or Hugging Face. | Free-tier hosting; check the provider's data terms first |
+| `groq` (default) | Rule-flagged clauses (when someone asks for an explanation) and assistant questions with the best-matching clauses, all after mandatory redaction, sent to Groq (`openai/gpt-oss-120b` by default). | Free-tier hosting; check Groq's data terms first |
+| `anthropic` | The same redacted text, sent to the Claude API (`claude-haiku-5-5` by default). | Paid hosting with higher rate limits |
 
-There is no database in either mode, and results expire from memory. With a
-hosted provider, the in-app privacy text switches automatically and names the provider, redaction cannot be
-turned off, and you must publish an accurate privacy policy (a draft is at
-`frontend/public/privacy.html`). See [Hosted Claude API](docs/deployment.md#hosted-claude-api).
+Screening rules, OCR, redaction and scoring always run on the server. There is no
+database, and results expire from memory. API keys are read from environment
+variables by the backend only and are never sent to the browser. The in-app privacy
+text names the provider, redaction cannot be turned off, and you must publish an
+accurate privacy policy (a draft is at `frontend/public/privacy.html`). Without a
+key, reviews still work rules-only and the assistant is switched off.
 
 ## Run with Docker
 
-You need Docker with a running Linux engine and Compose 2.24 or newer. Allow
-several GB of RAM for the model and OCR. The first build downloads dependencies
-and model weights.
+You need Docker with a running Linux engine, Compose 2.24 or newer, and a Groq
+API key from [console.groq.com/keys](https://console.groq.com/keys).
 
 ```sh
 git clone https://github.com/itz-naman007/clauseloom.git
 cd clauseloom
-cp .env.example .env
+cp .env.example .env   # then set GROQ_API_KEY in .env
 docker compose up --build -d
-docker compose logs -f ollama-init app
+docker compose logs -f app
 ```
 
 The repository is private, so cloning requires access. In PowerShell, use
 `Copy-Item .env.example .env` in place of `cp`.
 
-Open **http://localhost:8080**. Compose downloads `qwen2.5:3b-instruct` before
-starting the app; download and warmup may take several minutes.
+Open **http://localhost:8080**.
 
 ```sh
 curl -f http://localhost:8080/api/health
 curl -f http://localhost:8080/api/ready
 ```
 
-Health checks API liveness. Readiness returns 200 once the model is available and
-inference has succeeded. If an explanation fails, the app can still show results
-from the rules, labeled accordingly.
+Health checks API liveness. Readiness returns 200 once the Groq API is reachable
+with the configured key and a request has succeeded. If an explanation fails, the
+app still shows results from the rules, labeled accordingly.
 
-Use `docker compose down` to stop the stack. Model weights remain in the Docker
-volume. Ollama's port is internal to the Compose network.
+Use `docker compose down` to stop the stack.
 
 ## Develop locally
 
-Install Python 3.11 or 3.12, Node.js 22 and Ollama. Start Ollama before launching
-the app. Docker uses Python 3.11; local checks also cover Python 3.12.
+Install Python 3.11 or 3.12 and Node.js 22. Docker uses Python 3.11; local checks
+also cover Python 3.12. AI features need `GROQ_API_KEY` in your shell.
 
 ### macOS / Linux
 
@@ -77,9 +77,7 @@ python -m venv .venv
 . .venv/bin/activate
 python -m pip install -r backend/requirements-dev.txt
 npm --prefix frontend ci
-ollama pull qwen2.5:3b-instruct
-export LLM_BASE_URL=http://127.0.0.1:11434
-export LLM_MODEL=qwen2.5:3b-instruct
+export GROQ_API_KEY=your-key   # never commit it
 python scripts/dev.py
 ```
 
@@ -90,9 +88,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements-dev.txt
 npm.cmd --prefix frontend ci
-ollama pull qwen2.5:3b-instruct
-$env:LLM_BASE_URL='http://127.0.0.1:11434'
-$env:LLM_MODEL='qwen2.5:3b-instruct'
+$env:GROQ_API_KEY='your-key'   # never commit it
 python scripts/dev.py
 ```
 
@@ -119,17 +115,26 @@ flowchart LR
     API --> Extract[Extraction and optional OCR]
     Extract --> Prepare[Redaction and clause segmentation]
     Prepare --> Rules[Screening rules]
-    Rules --> Model[Local Ollama explanations]
+    Rules --> Model[Groq explanations on request]
     Model --> Checks[Schema and source checks]
     Checks --> Session[In-memory review]
     Session -->|SSE results| UI
     Session --> PDF[PDF report]
+    UI -->|question| Chat[Contract assistant]
+    Session -->|matching clauses, findings| Chat
+    Chat -->|streamed answer, NDJSON| UI
 ```
 
 Rules determine the flags and their severity. The model explains those findings;
 it cannot add flags or change their severity. Invalid responses get one repair
 attempt before the app falls back to a rule-only explanation. Source checks help
 catch unsupported output, but do not establish that an interpretation is correct.
+
+The contract assistant (`POST /api/analyze/{id}/chat`) picks the clauses that best
+match a question, adds the rule findings and key terms, and streams Groq's answer
+back line by line. It keeps the last five exchanges for follow-up questions, cites
+clauses as "Clause N", and reports rate limits and connection failures as plain
+messages instead of failing silently.
 
 The frontend uses React 19, TypeScript, Vite and Tailwind. The backend uses
 FastAPI, PDFium, python-docx, Pillow and Tesseract; ReportLab and HarfBuzz handle
@@ -149,9 +154,9 @@ samples/           Fictional rental and freelance documents
 scripts/           Development, packaging and live verification tools
 ```
 
-The root `Dockerfile` builds the app; `docker-compose.yml` adds Ollama and model
-initialization. Frontend builds go to `backend/app/static/`. Build output, virtual
-environments, model weights and QA artifacts are excluded from Git.
+The root `Dockerfile` builds the app and `docker-compose.yml` runs it with your
+`.env`. Frontend builds go to `backend/app/static/`. Build output, virtual
+environments, `.env` and QA artifacts are excluded from Git.
 
 ## Configuration
 
@@ -160,16 +165,17 @@ development, export settings in your shell. Restart the app after changes.
 
 | Setting | When to change it |
 | --- | --- |
-| `LLM_MODEL` | Use another installed model; the Compose default is `qwen2.5:3b-instruct` |
-| `LLM_CONCURRENCY`, `LLM_NUM_CTX`, `LLM_NUM_THREADS` | Tune inference for the host's memory and CPU allocation |
-| `LLM_TIMEOUT` | Allow longer individual inference requests on slower hosts |
+| `GROQ_API_KEY` | Required for explanations and the assistant; keep it in `.env` or the host's secret store |
+| `HOSTED_LLM_MODEL` | Another Groq model, such as `openai/gpt-oss-20b`; default `openai/gpt-oss-120b` |
+| `LLM_CONCURRENCY`, `LLM_TIMEOUT` | Parallel Groq requests and per-request timeout |
+| `CHAT_RATE_LIMIT`, `CHAT_DAILY_LIMIT` | Assistant questions per visitor per hour, and per site per day |
 | `ALLOWED_ORIGINS` | Set the exact browser origin for a hosted deployment |
 | `MAX_UPLOAD_MB`, `MAX_PAGES` | Adjust the default 10 MB / 30-page input limits |
 | `MAX_SESSIONS`, `MAX_MEMORY_MB` | Set admission limits for in-memory reviews |
 | `DEFAULT_JURISDICTION` | Select `india` or `default` rule thresholds |
 
-The [deployment guide](docs/deployment.md) includes a smaller CPU profile and a
-single-container image with a bundled 1.5B model.
+See `.env.example` for every setting and the [deployment guide](docs/deployment.md)
+for Render and Hugging Face Spaces.
 
 ## Checks and evaluation
 
@@ -193,8 +199,9 @@ python scripts/verify_live.py --base http://localhost:8080 --kind freelance --la
 python scripts/verify_formats.py --base http://localhost:8080
 ```
 
-For rule evaluation, run `python eval/run_eval.py`. To include local models, use
-`python eval/run_eval.py --models qwen2.5:3b qwen2.5:1.5b --limit 6`. Each run
+For rule evaluation, run `python eval/run_eval.py`. To compare Groq models, set
+`GROQ_API_KEY` and use
+`python eval/run_eval.py --models openai/gpt-oss-120b openai/gpt-oss-20b --limit 6`. Each run
 replaces `eval/RESULTS.md`, so save any measurements you want to keep first.
 The 62-clause corpus is a development regression set, not independent legal
 validation. [Recorded results](eval/RESULTS.md) include the model's limitations.

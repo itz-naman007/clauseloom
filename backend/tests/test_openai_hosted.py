@@ -152,6 +152,7 @@ def test_duration_parsing(value, seconds):
 def test_reasoning_effort_sent_only_when_set(monkeypatch):
     seen = []
     model = make_model(monkeypatch, lambda r: seen.append(json.loads(r.content)) or reply(GOOD))
+    monkeypatch.setattr(settings, "hosted_reasoning_effort", "")
     asyncio.run(model.explain(CLAUSE, [FLAG], "rental", "en"))
     monkeypatch.setattr(settings, "hosted_reasoning_effort", "low")
     asyncio.run(model.explain(CLAUSE, [FLAG], "rental", "en"))

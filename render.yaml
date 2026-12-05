@@ -1,5 +1,5 @@
-# Render Blueprint: free web service, rules on the server, Groq for on-demand clause explanations.
-# Secrets (HOSTED_LLM_API_KEY, ALLOWED_ORIGINS) are entered in the Render dashboard, never committed.
+# Render Blueprint: free web service, rules on the server, Groq for clause explanations and the contract assistant.
+# Secrets (GROQ_API_KEY, ALLOWED_ORIGINS) are entered in the Render dashboard, never committed.
 # Settings tested live on 2026-11-28; see eval/REAL_AGREEMENTS.md and docs/deployment.md.
 services:
   - type: web
@@ -15,13 +15,13 @@ services:
       - key: PORT
         value: '8080'
       # Secrets: Render asks for these when the Blueprint is created.
-      - key: HOSTED_LLM_API_KEY
+      - key: GROQ_API_KEY
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
       # AI provider
       - key: LLM_PROVIDER
-        value: openai_compatible
+        value: groq
       - key: HOSTED_LLM_NAME
         value: Groq
       - key: HOSTED_LLM_URL
@@ -29,7 +29,9 @@ services:
       - key: HOSTED_LLM_ALLOWED_HOSTS
         value: api.groq.com
       - key: HOSTED_LLM_MODEL
-        value: qwen/qwen3.8-27b
+        value: openai/gpt-oss-120b
+      - key: HOSTED_LLM_REASONING_EFFORT
+        value: low
       - key: HOSTED_LLM_JSON_MODE
         value: json_schema
       - key: LLM_EXPLAIN_SCOPE
@@ -67,6 +69,10 @@ services:
       # Render's proxy appends to X-Forwarded-For; use the rightmost public address as the visitor.
       - key: FORWARDED_FOR_MODE
         value: rightmost_public
-      # Groq's free tier allows 1,000 requests a day; stay below it site-wide.
+      # Groq's free tier allows 1,000 requests a day per model; explanations and chat share it site-wide.
       - key: EXPLAIN_DAILY_LIMIT
-        value: '900'
+        value: '500'
+      - key: CHAT_RATE_LIMIT
+        value: 40/hour
+      - key: CHAT_DAILY_LIMIT
+        value: '400'

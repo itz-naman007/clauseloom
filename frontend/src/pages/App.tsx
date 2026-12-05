@@ -360,6 +360,12 @@ export default function App() {
                 copy={copy}
                 onExplain={explainClause}
                 onDelete={() => purge().catch((e) => setError(e.message))}
+                chat={{
+                  lang,
+                  docType: info?.doc_type,
+                  available: !!health?.chat_available,
+                  providerName,
+                }}
               />
             </Suspense>
             {!clauses.length && busy && <div className="skeleton" />}

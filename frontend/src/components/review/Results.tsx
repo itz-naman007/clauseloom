@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Dict } from '../../lib/i18n';
 import type { ClauseResult, Summary } from '../../lib/types';
 import ActionBar from './ActionBar';
+import ChatPanel from './ChatPanel';
 import ClausesSection, { type ClauseFilters } from './ClausesSection';
 import type { ExplainState } from './ExplainButton';
 import FlagsSection from './FlagsSection';
@@ -19,10 +20,12 @@ type Props = {
   /** Resolves to an error message to show next to the button, or '' on success. */
   onExplain: (id: string) => Promise<string>;
   onDelete: () => void;
+  /** Contract assistant settings: answer language, document type and whether the server offers it. */
+  chat: { lang: string; docType?: string; available: boolean; providerName: string };
 };
 
 /** Streams in section by section as results arrive; loaded lazily because the landing page doesn't need it. */
-export default function Results({ clauses, terms, summary, session, done, t, copy, onExplain, onDelete }: Props) {
+export default function Results({ clauses, terms, summary, session, done, t, copy, onExplain, onDelete, chat }: Props) {
   const [filters, setFilters] = useState<ClauseFilters>({ search: '', risk: 'all', only: false });
   const [selected, setSelected] = useState('');
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -69,6 +72,9 @@ export default function Results({ clauses, terms, summary, session, done, t, cop
         </>
       )}
       {session && <ActionBar t={t} session={session} done={done} summary={summary} copy={copy} onDelete={onDelete} />}
+      {session && (
+        <ChatPanel key={session} t={t} session={session} done={done} clauses={clauses} onJump={jump} {...chat} />
+      )}
     </>
   );
 }
