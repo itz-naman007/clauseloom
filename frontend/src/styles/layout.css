@@ -1,0 +1,168 @@
+/* Page frame shared by every screen: content width, header, disclaimer and footer. */
+
+main,
+.site-footer {
+  max-width: calc(var(--content) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---------- Header ---------- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-h);
+  padding: 0 max(var(--gutter), calc((100% - var(--content)) / 2));
+  border-bottom: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+  -webkit-backdrop-filter: saturate(150%) blur(14px);
+  backdrop-filter: saturate(150%) blur(14px);
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.site-nav select {
+  padding: var(--space-2);
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-sm);
+}
+
+/* ---------- Brand ---------- */
+.brand {
+  display: flex;
+  align-items: center;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.brand-light {
+  font-weight: 400;
+}
+.brand-icon {
+  position: relative;
+  display: grid;
+  place-content: center;
+  width: 36px;
+  height: 38px;
+  margin-right: 10px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 0 26px rgb(var(--glow) / 0.35);
+}
+.brand-icon svg + svg {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  background: var(--primary);
+}
+.beta {
+  margin-left: 10px;
+  padding: 3px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* ---------- Disclaimer and footer ---------- */
+.disclaimer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--muted);
+}
+.disclaimer svg {
+  color: var(--accent);
+}
+.site-footer {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--space-10);
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.site-footer .brand {
+  font-size: 18px;
+  color: var(--ink);
+}
+.footer-brand p {
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+}
+.footer-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.footer-links button,
+.footer-links a {
+  color: var(--muted);
+  transition: color 0.2s;
+}
+.footer-links button:hover,
+.footer-links a:hover {
+  color: var(--ink);
+}
+.footer-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+}
+.footer-status svg {
+  color: var(--accent);
+}
+
+@media (max-width: 1000px) {
+  .site-footer {
+    grid-template-columns: 1fr auto;
+  }
+  .footer-status {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 700px) {
+  .site-nav {
+    gap: var(--space-2);
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 34px;
+  }
+  .beta {
+    display: none;
+  }
+  .disclaimer {
+    align-items: flex-start;
+  }
+  .site-footer {
+    grid-template-columns: 1fr;
+    gap: var(--space-5);
+  }
+  .footer-links {
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+}

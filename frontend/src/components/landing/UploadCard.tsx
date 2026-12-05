@@ -1,7 +1,16 @@
 import { useState, type ChangeEvent, type DragEvent } from 'react';
-import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Camera, ChevronDown, FileText, House, Upload } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BriefcaseBusiness,
+  Camera,
+  ChevronDown,
+  FileText,
+  House,
+  Upload,
+} from 'lucide-react';
 import { fmt } from '../../lib/types';
-import type { Dict, Lang, SampleKind } from './types';
+import type { Dict, Lang, SampleKind } from '../../lib/i18n';
 
 type Props = {
   t: Dict;
@@ -20,7 +29,22 @@ type Props = {
   onSample: (kind: SampleKind) => void;
 };
 
-export default function UploadCard({ t, file, maxMb, kind, onKind, lang, onLang, redact, redactRequired, onRedact, busy, onFile, onAnalyze, onSample }: Props) {
+export default function UploadCard({
+  t,
+  file,
+  maxMb,
+  kind,
+  onKind,
+  lang,
+  onLang,
+  redact,
+  redactRequired,
+  onRedact,
+  busy,
+  onFile,
+  onAnalyze,
+  onSample,
+}: Props) {
   const [drag, setDrag] = useState(false);
   // Clearing the input lets the user pick the same file again after an error.
   function picked(e: ChangeEvent<HTMLInputElement>) {
@@ -34,7 +58,7 @@ export default function UploadCard({ t, file, maxMb, kind, onKind, lang, onLang,
     if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]);
   }
   return (
-    <div className="upload-card" id="upload">
+    <div className="upload-card card" id="upload">
       <div className="card-top">
         <span className="step-pill">01</span>
         <div>
@@ -44,15 +68,24 @@ export default function UploadCard({ t, file, maxMb, kind, onKind, lang, onLang,
       </div>
       <label
         className={`dropzone ${drag ? 'dragging' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false); }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDrag(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false);
+        }}
         onDrop={dropped}
       >
         <input id="upload-input" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" onChange={picked} />
-        <span className="upload-icon">{file ? <FileText size={27} /> : <Upload size={27} />}</span>
+        <span className="icon-tile lg">{file ? <FileText size={27} /> : <Upload size={27} />}</span>
         <strong>{file ? file.name : t.upload}</strong>
-        <span>{file ? `${(file.size / 1024).toFixed(1)} KB · ${t.chooseAnother}` : t.browse}</span>
-        <small>{t.formats} · {fmt(t.maxSize, { n: maxMb })}</small>
+        <span className="dropzone-action">
+          {file ? `${(file.size / 1024).toFixed(1)} KB · ${t.chooseAnother}` : t.browse}
+        </span>
+        <small>
+          {t.formats} · {fmt(t.maxSize, { n: maxMb })}
+        </small>
       </label>
       <label className="camera">
         <Camera size={14} />
@@ -83,17 +116,32 @@ export default function UploadCard({ t, file, maxMb, kind, onKind, lang, onLang,
         </label>
       </div>
       <label className="checkbox">
-        <input type="checkbox" checked={redact || redactRequired} disabled={redactRequired} onChange={(e) => onRedact(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={redact || redactRequired}
+          disabled={redactRequired}
+          onChange={(e) => onRedact(e.target.checked)}
+        />
         {redactRequired ? t.redactRequired : t.redact}
       </label>
       <button className="primary full" disabled={!file || busy} onClick={onAnalyze}>
         {t.analyze}
         <ArrowRight size={18} />
       </button>
-      <div className="divider"><span>{t.sample}</span></div>
+      <div className="divider">
+        <span>{t.sample}</span>
+      </div>
       <div className="sample-buttons">
-        <button disabled={busy} onClick={() => onSample('rental')}><House size={17} />{t.rental}<ArrowUpRight size={14} /></button>
-        <button disabled={busy} onClick={() => onSample('freelance')}><BriefcaseBusiness size={17} />{t.freelance}<ArrowUpRight size={14} /></button>
+        <button disabled={busy} onClick={() => onSample('rental')}>
+          <House size={17} />
+          {t.rental}
+          <ArrowUpRight size={14} />
+        </button>
+        <button disabled={busy} onClick={() => onSample('freelance')}>
+          <BriefcaseBusiness size={17} />
+          {t.freelance}
+          <ArrowUpRight size={14} />
+        </button>
       </div>
       <p className="sample-note">{t.sampleLabel}</p>
     </div>

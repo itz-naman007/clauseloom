@@ -1,53 +1,410 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Check, FileText, LockKeyhole, Moon, Sun, ShieldCheck, X, Leaf } from 'lucide-react';
-import en from '../i18n/en.json';
-import hi from '../i18n/hi.json';
-import {fmt,type ClauseResult,type Info,type Summary} from '../lib/types';
+import { Check, ShieldCheck, X } from 'lucide-react';
 import Landing from '../components/landing/Landing';
 import UploadCard from '../components/landing/UploadCard';
-import {scrollToId} from '../components/landing/motion';
-const Results=lazy(()=>import('../components/Results'));
-const STAGES=['extracting','segmenting','analyzing','summarizing'];
-function stored(key:string){try{return localStorage.getItem(key);}catch{return null;}}
-function store(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* storage unavailable */}}
-function initialDark(){const saved=stored('clauseloom-theme');return saved?saved==='dark':true;}
+import Footer from '../components/layout/Footer';
+import Header from '../components/layout/Header';
+import PrivacyDialog from '../components/layout/PrivacyDialog';
+import AnalysisView, { STAGES, type Status } from '../components/review/AnalysisView';
+import { dictionaries, type Lang, type SampleKind } from '../lib/i18n';
+import { fmt, type ClauseResult, type Health, type Info, type Summary } from '../lib/types';
 
-export default function App(){
- const [lang,setLang]=useState<'en'|'hi'>(()=>stored('clauseloom-lang')==='hi'?'hi':'en'),[dark,setDark]=useState(initialDark),[file,setFile]=useState<File|null>(null),[kind,setKind]=useState('auto'),[redact,setRedact]=useState(false),[privacy,setPrivacy]=useState(false);
- const [session,setSession]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState(false),[error,setError]=useState(''),[toast,setToast]=useState(''),[reconnecting,setReconnecting]=useState(false),[status,setStatus]=useState<{stage:string;completed?:number;total?:number;notice?:string}>({stage:'extracting'});
- const [info,setInfo]=useState<Info|null>(null),[clauses,setClauses]=useState<ClauseResult[]>([]),[terms,setTerms]=useState<Record<string,string|null>>({}),[summary,setSummary]=useState<Summary|null>(null),[health,setHealth]=useState<{model:string;model_loaded:boolean;warming:boolean;session_ttl_min:number;max_upload_mb:number;provider?:string;provider_name?:string;redaction_required?:boolean}|null>(null);
- const stream=useRef<EventSource|null>(null),modal=useRef<HTMLDialogElement>(null),privacyTrigger=useRef<HTMLButtonElement>(null),generation=useRef(0); const t=lang==='en'?en:hi;
- const isServerError=(e:string)=>e===en.errServer||e===hi.errServer;
- useEffect(()=>{let active=true;const refresh=()=>fetch('/api/health').then(r=>{if(!r.ok)throw new Error('Health check failed');return r.json();}).then(value=>{if(!active)return;setHealth(value);setError(e=>isServerError(e)?'':e);}).catch(()=>{if(active)setError(e=>e||(document.documentElement.lang==='hi'?hi:en).errServer);});void refresh();const timer=setInterval(refresh,15000);return()=>{active=false;clearInterval(timer);stream.current?.close();};},[]);
- useEffect(()=>{document.documentElement.classList.toggle('dark',dark);document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#0a120f':'#f6f8f5');},[dark]);
- useEffect(()=>{document.documentElement.lang=lang;store('clauseloom-lang',lang);},[lang]);
- useEffect(()=>{if(privacy)modal.current?.showModal();else modal.current?.close();},[privacy]);
- useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),3500);return()=>clearTimeout(timer);},[toast]);
- // A file dropped outside the dropzone would otherwise make the browser navigate away to that file.
- useEffect(()=>{const block=(e:Event)=>e.preventDefault();window.addEventListener('dragover',block);window.addEventListener('drop',block);return()=>{window.removeEventListener('dragover',block);window.removeEventListener('drop',block);};},[]);
- function toggleDark(){setDark(d=>{store('clauseloom-theme',d?'light':'dark');return !d;});}
- const maxMb=health?.max_upload_mb||10;
- function choose(f:File){if(f.size>maxMb*1024*1024){setError(fmt(t.errSize,{n:maxMb}));return;}if(!/\.(pdf|docx|txt|png|jpe?g)$/i.test(f.name)){setError(t.errType);return;}setFile(f);setError('');}
- function reset(){setSession('');setDone(false);setClauses([]);setInfo(null);setTerms({});setSummary(null);setFile(null);setBusy(false);setReconnecting(false);setStatus({stage:'extracting'});}
- async function purge(){generation.current++;stream.current?.close();if(session){const r=await fetch(`/api/analyze/${session}`,{method:'DELETE'});if(!r.ok&&r.status!==404)throw new Error(t.errDelete);}reset();setToast(t.deleted);}
- async function start(upload:File,selected=kind){
-  const run=++generation.current;setBusy(true);setError('');setDone(false);setClauses([]);setInfo(null);setTerms({});setSummary(null);setReconnecting(false);setStatus({stage:'extracting'});
-  try{const data=new FormData();data.append('file',upload);data.append('doc_type',selected);data.append('lang',lang);data.append('redact_pii',String(redact));const response=await fetch('/api/analyze',{method:'POST',body:data});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:response.status===413?fmt(t.errSize,{n:maxMb}):t.errUpload);if(run!==generation.current){await fetch(`/api/analyze/${body.session_id}`,{method:'DELETE'});return;}setSession(body.session_id);const events=new EventSource(`/api/analyze/${body.session_id}/stream`);stream.current=events;
-   for(const name of ['status','doc_info','clause_result','key_terms','summary','done','error'])events.addEventListener(name,(event)=>{if(run!==generation.current)return;if(!(event instanceof MessageEvent)){if(events.readyState===EventSource.CLOSED){setError(t.errConnection);setBusy(false);setReconnecting(false);}else setReconnecting(true);return;}setReconnecting(false);const payload=JSON.parse(event.data);
-    // 'waiting' is a keep-alive status; keep the current step instead of resetting the stepper.
-    if(name==='status')setStatus(s=>({...s,...payload,stage:STAGES.includes(payload.stage)?payload.stage:s.stage}));if(name==='doc_info')setInfo(payload);if(name==='clause_result')setClauses(prev=>[...prev.filter(r=>r.clause.id!==payload.clause.id),payload].sort((a,b)=>a.clause.index-b.clause.index));if(name==='key_terms')setTerms(payload);if(name==='summary')setSummary(payload);if(name==='done'){setDone(true);setBusy(false);events.close();}if(name==='error'){setError(payload.message);setBusy(false);events.close();}});
-  }catch(err){setError(err instanceof Error?err.message:t.errStart);setBusy(false);}
- }
- async function sample(type:string){if(busy)return;try{setBusy(true);const r=await fetch(`/api/sample/${type}`);if(!r.ok)throw new Error(t.errSample);const f=new File([await r.blob()],`sample_${type}.txt`,{type:'text/plain'});setFile(f);await start(f,type);}catch(e){setError(e instanceof Error?e.message:t.errSample);setBusy(false);}}
- // Returns an error message to show next to the button, or '' on success.
- async function explainClause(id:string){try{const r=await fetch(`/api/analyze/${session}/explain/${encodeURIComponent(id)}`,{method:'POST'});const body=await r.json().catch(()=>null);if(!r.ok||!body)return r.status===429?t.explainLimit:t.explainFailed;setClauses(prev=>prev.map(c=>c.clause.id===id?body:c));return '';}catch{return t.explainFailed;}}
- async function copy(text:string){try{await navigator.clipboard.writeText(text);setToast(t.copied);}catch{setError(t.errClipboard);}}
- const active=busy||!!session; const stage=STAGES.indexOf(status.stage); const notice=reconnecting?t.reconnecting:status.notice;
- // Privacy wording follows the server's real configuration: "hosted" means flagged clauses go to the Claude API.
- const hosted=!!health?.provider&&health.provider!=='local',redactRequired=!!health?.redaction_required,provider={provider:health?.provider_name||'an external AI service'};
- return <><a href="#main" className="skip-link">Skip to content</a><header className="header"><a className="brand" href="/" aria-label="ClauseLoom home"><span className="brand-icon"><FileText size={23}/><Check size={12}/></span>clause<span>loom</span><span className="beta">BETA</span></a><nav>{!active&&<><button className="text-link desktop" onClick={()=>scrollToId('features')}>{t.navFeatures}</button><button className="text-link desktop" onClick={()=>scrollToId('how-it-works')}>{t.how}</button></>}<button className="text-link" aria-label="Privacy details" ref={privacyTrigger} onClick={()=>setPrivacy(true)}><ShieldCheck size={16}/><span className="desktop">{t.private}</span></button><button className="icon-button" onClick={toggleDark} aria-label={dark?'Use light mode':'Use dark mode'}>{dark?<Sun size={19}/>:<Moon size={19}/>}</button><select aria-label="Language" value={lang} disabled={active} onChange={e=>setLang(e.target.value as 'en'|'hi')}><option value="en">EN</option><option value="hi">हिन्दी</option></select></nav></header>
- <main id="main">{error&&<div className="alert error" role="alert">{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={16}/></button></div>}
- {!active?<Landing t={t} lang={lang} hosted={hosted} providerName={provider.provider} ttl={health?.session_ttl_min||30} busy={busy} onSample={sample} onPrivacy={()=>setPrivacy(true)} upload={<UploadCard t={t} file={file} maxMb={maxMb} kind={kind} onKind={setKind} lang={lang} onLang={setLang} redact={redact} redactRequired={redactRequired} onRedact={setRedact} busy={busy} onFile={choose} onAnalyze={()=>file&&start(file)} onSample={sample}/>}/>:<section className="analysis"><div className="analysis-heading"><div><span className="eyebrow">{t.reviewEyebrow}</span><h1>{done?t.results:t.working}</h1><p>{info?.filename||file?.name}</p></div><span className="secure-label"><LockKeyhole size={15}/> {t.inMemory}</span></div>{busy&&<div className="progress-card" aria-live="polite"><div className="steps">{[t.read,t.segment,t.check,t.summary].map((label,i)=><span key={label} className={i<=stage?'current':''}><b>{i<stage?<Check size={14}/>:i+1}</b>{label}</span>)}</div><progress max={status.total||info?.clause_count||1} value={stage>=3?(status.total||info?.clause_count||1):status.completed||0}/><p>{status.completed&&status.total?fmt(t.progressClause,{n:status.completed,total:status.total}):health?.warming?t.warming:t.preparing}</p>{notice&&<small>{notice}</small>}</div>}{info?.warnings.map(w=><div key={w} className="alert">{w}</div>)}<Suspense fallback={<div className="skeleton"/>}><Results {...{clauses,terms,summary,session,done,t,copy}} onExplain={explainClause} onDelete={()=>purge().catch(e=>setError(e.message))}/></Suspense>{!clauses.length&&busy&&<div className="skeleton"/>}</section>}
- <section className="disclaimer"><ShieldCheck size={16}/><p>{t.disclaimer}</p></section></main><footer><div className="footer-brand"><a className="brand" href="/">clause<span>loom</span></a><p>{t.clear}</p></div><nav className="footer-links" aria-label={t.footerNav}>{!active&&<button onClick={()=>scrollToId('how-it-works')}>{t.how}</button>}<button onClick={()=>setPrivacy(true)}>{t.private}</button><a className="footer-link" href="/privacy.html">{t.privacyPolicy}</a></nav><div className="footer-status"><span className={`dot ${!health||!health.model_loaded?'amber':''}`}/>{health?.model||'Local SLM'} · {!health?t.checking:health.warming?t.warmingShort:health.model_loaded?(hosted?fmt(t.hostedFooter,provider):t.local):t.offline}<Leaf size={14}/></div></footer>
- <dialog ref={modal} onCancel={()=>setPrivacy(false)} onClose={()=>{setPrivacy(false);privacyTrigger.current?.focus();}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();if(e.target===e.currentTarget&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))setPrivacy(false);}}><button className="modal-close icon-button" onClick={()=>setPrivacy(false)} aria-label="Close privacy details"><X/></button><ShieldCheck size={30}/><h2>{t.modalTitle}</h2><p>{hosted?fmt(t.modalP1Hosted,provider):t.modalP1}</p><p>{fmt(t.modalP2,{n:health?.session_ttl_min||30})}</p><p>{t.modalP3}</p><p><strong>{hosted?t.modalWhyHosted:t.modalWhy}</strong> {hosted?t.modalWhyTextHosted:t.modalWhyText}</p><p><a className="footer-link" href="/privacy.html">{t.privacyPolicy}</a></p><button className="primary" onClick={()=>setPrivacy(false)}>{t.gotIt} <Check size={16}/></button></dialog>{toast&&<div className="toast" role="status"><Check size={16}/>{toast}</div>}</>;
+const Results = lazy(() => import('../components/review/Results'));
+
+const THEME_COLOR = { dark: '#09070f', light: '#faf8ff' };
+const EVENTS = ['status', 'doc_info', 'clause_result', 'key_terms', 'summary', 'done', 'error'];
+
+function stored(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable */
+  }
+}
+/** Dark is the default; a saved choice wins. */
+function initialDark() {
+  const saved = stored('clauseloom-theme');
+  return saved ? saved === 'dark' : true;
+}
+
+export default function App() {
+  // Preferences and upload form
+  const [lang, setLang] = useState<Lang>(() => (stored('clauseloom-lang') === 'hi' ? 'hi' : 'en'));
+  const [dark, setDark] = useState(initialDark);
+  const [file, setFile] = useState<File | null>(null);
+  const [kind, setKind] = useState('auto');
+  const [redact, setRedact] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+
+  // Analysis session
+  const [session, setSession] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [status, setStatus] = useState<Status>({ stage: 'extracting' });
+  const [info, setInfo] = useState<Info | null>(null);
+  const [clauses, setClauses] = useState<ClauseResult[]>([]);
+  const [terms, setTerms] = useState<Record<string, string | null>>({});
+  const [summary, setSummary] = useState<Summary | null>(null);
+
+  // Server and feedback
+  const [health, setHealth] = useState<Health | null>(null);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+
+  const stream = useRef<EventSource | null>(null);
+  const privacyTrigger = useRef<HTMLButtonElement>(null);
+  // Incremented whenever a run starts or is discarded, so events from older runs are ignored.
+  const generation = useRef(0);
+  const t = dictionaries[lang];
+
+  useEffect(() => {
+    let active = true;
+    const isServerError = (e: string) => e === dictionaries.en.errServer || e === dictionaries.hi.errServer;
+    const refresh = () =>
+      fetch('/api/health')
+        .then((r) => {
+          if (!r.ok) throw new Error('Health check failed');
+          return r.json();
+        })
+        .then((value) => {
+          if (!active) return;
+          setHealth(value);
+          setError((e) => (isServerError(e) ? '' : e));
+        })
+        .catch(() => {
+          if (active)
+            setError((e) => e || dictionaries[document.documentElement.lang === 'hi' ? 'hi' : 'en'].errServer);
+        });
+    void refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      stream.current?.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', dark ? THEME_COLOR.dark : THEME_COLOR.light);
+  }, [dark]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    store('clauseloom-lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // A file dropped outside the dropzone would otherwise make the browser navigate away to that file.
+  useEffect(() => {
+    const block = (e: Event) => e.preventDefault();
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
+  }, []);
+
+  const maxMb = health?.max_upload_mb || 10;
+  const ttl = health?.session_ttl_min || 30;
+  // Privacy wording follows the server's real configuration: "hosted" means flagged clauses go to an external AI.
+  const hosted = !!health?.provider && health.provider !== 'local';
+  const providerName = health?.provider_name || 'an external AI service';
+  const active = busy || !!session;
+
+  function toggleDark() {
+    setDark((d) => {
+      store('clauseloom-theme', d ? 'light' : 'dark');
+      return !d;
+    });
+  }
+
+  function choose(f: File) {
+    if (f.size > maxMb * 1024 * 1024) {
+      setError(fmt(t.errSize, { n: maxMb }));
+      return;
+    }
+    if (!/\.(pdf|docx|txt|png|jpe?g)$/i.test(f.name)) {
+      setError(t.errType);
+      return;
+    }
+    setFile(f);
+    setError('');
+  }
+
+  function clearResults() {
+    setDone(false);
+    setClauses([]);
+    setInfo(null);
+    setTerms({});
+    setSummary(null);
+    setReconnecting(false);
+    setStatus({ stage: 'extracting' });
+  }
+
+  function reset() {
+    clearResults();
+    setSession('');
+    setFile(null);
+    setBusy(false);
+  }
+
+  async function purge() {
+    generation.current++;
+    stream.current?.close();
+    if (session) {
+      const r = await fetch(`/api/analyze/${session}`, { method: 'DELETE' });
+      if (!r.ok && r.status !== 404) throw new Error(t.errDelete);
+    }
+    reset();
+    setToast(t.deleted);
+  }
+
+  async function start(upload: File, selected = kind) {
+    const run = ++generation.current;
+    clearResults();
+    setBusy(true);
+    setError('');
+    try {
+      const data = new FormData();
+      data.append('file', upload);
+      data.append('doc_type', selected);
+      data.append('lang', lang);
+      data.append('redact_pii', String(redact));
+      const response = await fetch('/api/analyze', { method: 'POST', body: data });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof body.detail === 'string' ? body.detail : null;
+        throw new Error(detail || (response.status === 413 ? fmt(t.errSize, { n: maxMb }) : t.errUpload));
+      }
+      if (run !== generation.current) {
+        await fetch(`/api/analyze/${body.session_id}`, { method: 'DELETE' });
+        return;
+      }
+      setSession(body.session_id);
+      listen(new EventSource(`/api/analyze/${body.session_id}/stream`), run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errStart);
+      setBusy(false);
+    }
+  }
+
+  function listen(events: EventSource, run: number) {
+    stream.current = events;
+    for (const name of EVENTS) {
+      events.addEventListener(name, (event) => {
+        if (run !== generation.current) return;
+        // Plain Events are connection errors: EventSource retries unless it has closed for good.
+        if (!(event instanceof MessageEvent)) {
+          if (events.readyState === EventSource.CLOSED) {
+            setError(t.errConnection);
+            setBusy(false);
+            setReconnecting(false);
+          } else setReconnecting(true);
+          return;
+        }
+        setReconnecting(false);
+        const payload = JSON.parse(event.data);
+        switch (name) {
+          case 'status':
+            // 'waiting' is a keep-alive status; keep the current step instead of resetting the stepper.
+            setStatus((s) => ({ ...s, ...payload, stage: STAGES.includes(payload.stage) ? payload.stage : s.stage }));
+            break;
+          case 'doc_info':
+            setInfo(payload);
+            break;
+          case 'clause_result':
+            setClauses((prev) =>
+              [...prev.filter((r) => r.clause.id !== payload.clause.id), payload].sort(
+                (a, b) => a.clause.index - b.clause.index,
+              ),
+            );
+            break;
+          case 'key_terms':
+            setTerms(payload);
+            break;
+          case 'summary':
+            setSummary(payload);
+            break;
+          case 'done':
+            setDone(true);
+            setBusy(false);
+            events.close();
+            break;
+          case 'error':
+            setError(payload.message);
+            setBusy(false);
+            events.close();
+            break;
+        }
+      });
+    }
+  }
+
+  async function sample(type: SampleKind) {
+    if (busy) return;
+    try {
+      setBusy(true);
+      const r = await fetch(`/api/sample/${type}`);
+      if (!r.ok) throw new Error(t.errSample);
+      const f = new File([await r.blob()], `sample_${type}.txt`, { type: 'text/plain' });
+      setFile(f);
+      await start(f, type);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t.errSample);
+      setBusy(false);
+    }
+  }
+
+  // Returns an error message to show next to the button, or '' on success.
+  async function explainClause(id: string) {
+    try {
+      const r = await fetch(`/api/analyze/${session}/explain/${encodeURIComponent(id)}`, { method: 'POST' });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || !body) return r.status === 429 ? t.explainLimit : t.explainFailed;
+      setClauses((prev) => prev.map((c) => (c.clause.id === id ? body : c)));
+      return '';
+    } catch {
+      return t.explainFailed;
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast(t.copied);
+    } catch {
+      setError(t.errClipboard);
+    }
+  }
+
+  const upload = (
+    <UploadCard
+      t={t}
+      file={file}
+      maxMb={maxMb}
+      kind={kind}
+      onKind={setKind}
+      lang={lang}
+      onLang={setLang}
+      redact={redact}
+      redactRequired={!!health?.redaction_required}
+      onRedact={setRedact}
+      busy={busy}
+      onFile={choose}
+      onAnalyze={() => file && start(file)}
+      onSample={sample}
+    />
+  );
+
+  return (
+    <>
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <Header
+        t={t}
+        lang={lang}
+        onLang={setLang}
+        dark={dark}
+        onToggleDark={toggleDark}
+        active={active}
+        onPrivacy={() => setPrivacy(true)}
+        privacyTrigger={privacyTrigger}
+      />
+      <main id="main">
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+            <button onClick={() => setError('')} aria-label="Dismiss error">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {active ? (
+          <AnalysisView
+            t={t}
+            done={done}
+            busy={busy}
+            filename={info?.filename || file?.name || ''}
+            status={status}
+            clauseCount={info?.clause_count}
+            warming={!!health?.warming}
+            notice={reconnecting ? t.reconnecting : status.notice}
+            warnings={info?.warnings || []}
+          >
+            <Suspense fallback={<div className="skeleton" />}>
+              <Results
+                clauses={clauses}
+                terms={terms}
+                summary={summary}
+                session={session}
+                done={done}
+                t={t}
+                copy={copy}
+                onExplain={explainClause}
+                onDelete={() => purge().catch((e) => setError(e.message))}
+              />
+            </Suspense>
+            {!clauses.length && busy && <div className="skeleton" />}
+          </AnalysisView>
+        ) : (
+          <Landing
+            t={t}
+            lang={lang}
+            hosted={hosted}
+            providerName={providerName}
+            ttl={ttl}
+            busy={busy}
+            upload={upload}
+            onSample={sample}
+            onPrivacy={() => setPrivacy(true)}
+          />
+        )}
+        <section className="disclaimer">
+          <ShieldCheck size={16} />
+          <p>{t.disclaimer}</p>
+        </section>
+      </main>
+      <Footer
+        t={t}
+        active={active}
+        health={health}
+        hosted={hosted}
+        providerName={providerName}
+        onPrivacy={() => setPrivacy(true)}
+      />
+      <PrivacyDialog
+        t={t}
+        open={privacy}
+        onClose={() => setPrivacy(false)}
+        hosted={hosted}
+        providerName={providerName}
+        ttl={ttl}
+        returnFocus={privacyTrigger}
+      />
+      {toast && (
+        <div className="toast" role="status">
+          <Check size={16} />
+          {toast}
+        </div>
+      )}
+    </>
+  );
 }

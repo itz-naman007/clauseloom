@@ -8,7 +8,7 @@ or durable job queue. Run commands from the repository root.
 
 | Component | Responsibility | Main files |
 | --- | --- | --- |
-| Browser client | Upload/sample selection, language, theme, streamed dashboard, filters and deletion | `frontend/src/pages/App.tsx`, `frontend/src/components/Results.tsx` |
+| Browser client | Upload/sample selection, language, theme, streamed dashboard, filters and deletion | `frontend/src/pages/App.tsx`, `frontend/src/components/{layout,landing,review}/`, `frontend/src/styles/` |
 | API boundary | Input limits, origins, security headers, routes, SSE and lifespan tasks | `backend/app/main.py`, `backend/app/core/body_limit.py` |
 | Extraction | Validate content signatures; extract PDF/DOCX/TXT or perform OCR | `backend/app/core/extract.py`, `backend/app/core/ocr.py` |
 | Preparation | Optional identifier redaction, contract classification and source offsets | `backend/app/core/redact.py`, `doctype.py`, `segment.py` |

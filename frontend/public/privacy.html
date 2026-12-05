@@ -13,20 +13,85 @@
   4. Remove the draft banner below.
 -->
 <style>
-:root{--bg:#f7f9f6;--card:#fff;--ink:#233d36;--muted:#5d6b65;--line:#dfe6df;--accent:#27664d;--warn:#fff8e9;--warn-ink:#71521f;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#15231d;--card:#1d2e25;--ink:#e3ede4;--muted:#afc0b2;--line:#374b3c;--accent:#79bd94;--warn:#3c3425;--warn-ink:#f0d29b;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:760px;margin:0 auto;padding:40px 20px 64px}
-a{color:var(--accent)}
-.back{font-size:14px;text-decoration:none}
-h1{font-size:34px;line-height:1.2;letter-spacing:-.8px;margin:20px 0 6px}
-h2{font-size:20px;margin:34px 0 8px}
-p,li{color:var(--ink)}
-.muted{color:var(--muted);font-size:14px}
-.draft{background:var(--warn);color:var(--warn-ink);border:1px solid #e2caa0;border-radius:10px;padding:14px 16px;font-size:14px;margin:18px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 20px;margin-top:22px}
-ul{padding-left:22px}
+/* Matches the app's palette: dark by default, light when the system asks for it. */
+:root {
+  --bg: #09070f;
+  --panel: #120e1d;
+  --ink: #efebf8;
+  --muted: #a99fc2;
+  --line: rgb(196 181 253 / 0.12);
+  --accent: #c4b5fd;
+  --warn: rgb(251 191 36 / 0.11);
+  --warn-ink: #f3cd85;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #faf8ff;
+    --panel: #ffffff;
+    --ink: #1a1328;
+    --muted: #5f5775;
+    --line: #e4dcf5;
+    --accent: #6d28d9;
+    --warn: #fef3c7;
+    --warn-ink: #92400e;
+    color-scheme: light;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.7 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+}
+a {
+  color: var(--accent);
+}
+.back {
+  font-size: 14px;
+  text-decoration: none;
+}
+h1 {
+  margin: 20px 0 6px;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+h2 {
+  margin: 34px 0 8px;
+  font-size: 20px;
+}
+.muted {
+  font-size: 14px;
+  color: var(--muted);
+}
+.draft {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 30%, transparent);
+  border-radius: 12px;
+  background: var(--warn);
+  color: var(--warn-ink);
+  font-size: 14px;
+}
+.card {
+  margin-top: 22px;
+  padding: 6px 24px 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+}
+ul {
+  padding-left: 22px;
+}
 </style>
 </head>
 <body>
