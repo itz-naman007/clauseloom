@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readEvents, type ChatEvent } from './chat';
+import { countdown, readEvents, type ChatEvent } from './chat';
 
 function streamOf(chunks: Uint8Array[]) {
   return new ReadableStream<Uint8Array>({
@@ -22,5 +22,16 @@ describe('assistant stream reader', () => {
     for await (const event of readEvents(streamOf(chunks))) events.push(event);
     expect(events.map((e) => e.type)).toEqual(['sources', 'delta', 'delta', 'done']);
     expect(events.flatMap((e) => (e.type === 'delta' ? [e.text] : [])).join('')).toBe('जमा राशि (Clause 3)');
+  });
+});
+
+describe('cooldown countdown', () => {
+  const units = { h: 'h', m: 'm', s: 's' };
+  it('formats hours, minutes and seconds and never goes negative', () => {
+    expect(countdown(5 * 3600 * 1000, units)).toBe('5h 00m 00s');
+    expect(countdown((4 * 3600 + 5 * 60 + 12) * 1000, units)).toBe('4h 05m 12s');
+    expect(countdown(61_000, units)).toBe('1m 01s');
+    expect(countdown(1_500, units)).toBe('2s');
+    expect(countdown(-10, units)).toBe('0s');
   });
 });

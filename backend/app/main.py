@@ -10,14 +10,16 @@ from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, UploadFile, File, Form, Request, HTTPException
 from fastapi.responses import JSONResponse, Response, FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 from .config import settings
 from .core.session import store
 from .core.pipeline import analyze, explain_on_request, NotExplainable
-from .core.chat import build_messages
+from .core.chat import build_messages, clean_question, is_injection, leaks, refusal
+from .core.usage import COOKIE as USAGE_COOKIE, ChatUsage, LimitReached, UsageUnavailable
 from .llm.client import model, api_key, ChatError
 from .report.pdf import make_report
 from .core.body_limit import BodyLimit
@@ -28,6 +30,13 @@ if not SAMPLES.exists():
     SAMPLES = ROOT.parent / "samples"
 logger = logging.getLogger("clauseloom")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+# httpx logs every request URL at INFO; keep provider traffic out of the logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+LEAK_WINDOW = 80  # characters of each answer held back until the leak check has seen what follows
+usage = ChatUsage(
+    settings.chat_usage_db, settings.chat_message_limit, settings.chat_cooldown_hours * 3600,
+    network_limit=settings.chat_network_limit, secret=settings.chat_identity_secret,
+)
 limits = defaultdict(deque)
 explain_limits = defaultdict(deque)
 chat_limits = defaultdict(deque)
@@ -38,15 +47,29 @@ explain_daily = deque()  # timestamps of explain requests across all visitors, f
 @asynccontextmanager
 async def lifespan(app):
     async def cleanup():
+        ticks = 0
         while True:
             await asyncio.sleep(15)
             store.purge()
+            ticks += 1
+            if ticks % 240 == 0:  # hourly
+                try:
+                    usage.prune()
+                except UsageUnavailable:
+                    pass
             now = time.monotonic()
             for table in (limits, explain_limits, chat_limits):
                 for ip in list(table):
                     if not table[ip] or now - table[ip][-1] > 3600:
                         del table[ip]
 
+    try:
+        usage.check()
+    except UsageUnavailable:
+        # Fail closed: the assistant refuses requests until the quota store works.
+        logger.error(json.dumps({"event": "chat_usage_store_unavailable"}))
+    if settings.llm_enabled and settings.provider == "openai_compatible" and not api_key():
+        logger.warning(json.dumps({"event": "config", "message": "GROQ_API_KEY is not set; AI features are off"}))
     cleaner = asyncio.create_task(cleanup())
     warmer = asyncio.create_task(model.warm())
     yield
@@ -108,7 +131,15 @@ async def security(request: Request, call_next):
 
 @app.exception_handler(Exception)
 async def error_handler(request, exc):
+    # Type only: messages and tracebacks can contain document text or configuration.
+    logger.error(json.dumps({"event": "unhandled_error", "type": type(exc).__name__}))
     return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_handler(request, exc):
+    # FastAPI's default echoes the submitted values and the schema; return a plain message instead.
+    return JSONResponse({"detail": "The request was not valid."}, status_code=422)
 
 
 def client_ip(request: Request) -> str:
@@ -127,7 +158,7 @@ def client_ip(request: Request) -> str:
 
 
 def get_session(sid):
-    session = store.get(sid)
+    session = store.get(sid) if re.fullmatch(r"[\w-]{20,64}", sid) else None
     if not session:
         raise HTTPException(404, "This session was deleted or expired. Please analyze the document again.")
     return session
@@ -242,6 +273,7 @@ async def explain(sid: str, clause_id: str, request: Request):
 
 
 class ChatQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=1000)
     lang: Literal["en", "hi"] | None = None
 
@@ -250,17 +282,82 @@ def chat_ready():
     return settings.llm_enabled and (settings.provider == "anthropic" or bool(api_key()))
 
 
+def require_json(request: Request):
+    """JSON only: a cross-site form post cannot send this content type without a CORS preflight, which is refused."""
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Send the question as JSON.")
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "This origin is not allowed.")
+
+
+def chat_identity(request: Request):
+    """The visitor's quota keys and, when a new identity was issued, the cookie value to set."""
+    device, cookie = usage.identity(request.cookies.get(USAGE_COOKIE, ""))
+    return usage.keys(device, client_ip(request)), cookie
+
+
+def secure_request(request: Request):
+    if settings.cookie_secure != "auto":
+        return settings.cookie_secure == "true"
+    forwarded = request.headers.get("x-forwarded-proto", "") if settings.forwarded_for == "rightmost_public" else ""
+    return request.url.scheme == "https" or forwarded.split(",")[-1].strip() == "https"
+
+
+def with_identity(response, request: Request, cookie):
+    if cookie:
+        response.set_cookie(
+            USAGE_COOKIE, cookie, max_age=365 * 86400, path="/api", httponly=True, samesite="strict",
+            secure=secure_request(request),
+        )
+    return response
+
+
+def limit_response(request: Request, cookie, state):
+    seconds = state.reset_in()
+    body = {
+        "detail": "You have reached the assistant's message limit. Please try again later.",
+        "code": "chat_limit",
+        **state.as_dict(),
+    }
+    return with_identity(
+        JSONResponse(body, status_code=429, headers={"Retry-After": str(max(1, seconds))}), request, cookie
+    )
+
+
+@app.get("/api/chat/usage")
+async def chat_usage(request: Request):
+    """How many assistant messages this visitor has left, and when a cooldown ends. Never counts a message."""
+    try:
+        keys, cookie = chat_identity(request)
+        state = usage.status(keys)
+    except UsageUnavailable:
+        raise HTTPException(503, "The contract assistant is temporarily unavailable.") from None
+    return with_identity(JSONResponse(state.as_dict()), request, cookie)
+
+
 @app.post("/api/analyze/{sid}/chat")
-async def chat(sid: str, body: ChatQuestion, request: Request):
-    """Answer a question about the analysed contract, streamed as NDJSON: sources, then text deltas, then done/error."""
+async def chat(sid: str, request: Request):
+    """Answer a question about the analysed contract, streamed as NDJSON.
+
+    Events: usage, sources, delta..., then done or error. Checks run cheapest first, and the per-user quota is
+    reserved last, so requests refused for another reason never use up a message.
+    """
+    require_json(request)
+    try:
+        # Parsed here, after the content-type check, so non-JSON requests are refused before any parsing.
+        body = ChatQuestion.model_validate_json(await request.body())
+    except ValidationError:
+        raise HTTPException(422, "The request was not valid.") from None
     session = get_session(sid)
     if not session.done or not session.result.get("summary"):
         raise HTTPException(409, "Please wait for analysis to finish.")
     if not chat_ready():
         raise HTTPException(503, "The contract assistant is not configured on this server.")
-    question = " ".join(body.question.split())
+    question = clean_question(body.question)
     if not question:
         raise HTTPException(422, "Please type a question.")
+    if session.chatting:
+        raise HTTPException(409, "Please wait for the current answer to finish.")
     ip = client_ip(request)
     now = time.monotonic()
     bucket = chat_limits[ip]
@@ -272,37 +369,75 @@ async def chat(sid: str, body: ChatQuestion, request: Request):
         chat_daily.popleft()
     if settings.chat_daily_limit and len(chat_daily) >= settings.chat_daily_limit:
         raise HTTPException(429, "Today's assistant limit for this site has been reached. Please try again tomorrow.")
-    if session.chatting:
-        raise HTTPException(409, "Please wait for the current answer to finish.")
+    try:
+        keys, cookie = chat_identity(request)
+        state = usage.reserve(keys)  # atomic check-and-count; concurrent requests cannot exceed the limit
+    except LimitReached as exc:
+        logger.info(json.dumps({"event": "chat_limited"}))
+        return limit_response(request, cookie, exc.usage)
+    except UsageUnavailable:
+        logger.error(json.dumps({"event": "chat_usage_store_unavailable"}))
+        raise HTTPException(503, "The contract assistant is temporarily unavailable.") from None
     bucket.append(now)
     chat_daily.append(now)
     lang = body.lang or session.result["doc_info"].get("lang", "en")
+    blocked = is_injection(question)
     messages, sources = build_messages(session.result, question, session.chat, lang)
     session.chatting = True
 
+    def line(event):
+        return json.dumps(event, ensure_ascii=False) + "\n"
+
     async def lines():
-        answer = []
+        answer = ""
+        sent = 0
         try:
-            yield json.dumps({"type": "sources", "sources": sources}) + "\n"
+            yield line({"type": "usage", **state.as_dict()})
+            if blocked:
+                # Never forwarded to the model; the attempt still counts as a message.
+                logger.info(json.dumps({"event": "chat_blocked", "reason": "instruction_override"}))
+                yield line({"type": "sources", "sources": []})
+                yield line({"type": "delta", "text": refusal(lang)})
+                yield line({"type": "done"})
+                return
+            yield line({"type": "sources", "sources": sources})
             async for text in model.chat_stream(messages):
                 if session.deleted or await request.is_disconnected():
                     return
-                answer.append(text)
-                yield json.dumps({"type": "delta", "text": text}, ensure_ascii=False) + "\n"
-            if not answer:
+                answer += text
+                if leaks(answer, messages, api_key()):
+                    logger.info(json.dumps({"event": "chat_blocked", "reason": "output_leak"}))
+                    yield line({"type": "error", "kind": "blocked", "partial": sent > 0})
+                    return
+                # Hold back the tail so a leak spread over several chunks is caught before any of it is sent.
+                safe = len(answer) - LEAK_WINDOW
+                if safe > sent:
+                    yield line({"type": "delta", "text": answer[sent:safe]})
+                    sent = safe
+            if not answer.strip():
                 raise ChatError("unavailable")
-            session.chat = [*session.chat, {"question": question, "answer": "".join(answer)}][-settings.chat_history:]
-            yield json.dumps({"type": "done"}) + "\n"
+            if sent < len(answer):
+                yield line({"type": "delta", "text": answer[sent:]})
+            session.chat = [*session.chat, {"question": question, "answer": answer}][-settings.chat_history:]
+            yield line({"type": "done"})
         except ChatError as exc:
             logger.info(json.dumps({"event": "chat_error", "kind": exc.kind}))
-            yield json.dumps({"type": "error", "kind": exc.kind, "retry_after": exc.retry_after, "partial": bool(answer)}) + "\n"
-        except Exception:
-            logger.info(json.dumps({"event": "chat_error", "kind": "internal"}))
-            yield json.dumps({"type": "error", "kind": "unavailable", "partial": bool(answer)}) + "\n"
+            event = {"type": "error", "kind": exc.kind, "retry_after": exc.retry_after, "partial": sent > 0}
+            if not sent:
+                # The provider failed before answering: give the message back.
+                try:
+                    event["usage"] = usage.refund(keys).as_dict()
+                except UsageUnavailable:
+                    pass
+            yield line(event)
+        except Exception as exc:
+            logger.error(json.dumps({"event": "chat_error", "kind": "internal", "type": type(exc).__name__}))
+            yield line({"type": "error", "kind": "unavailable", "partial": sent > 0})
         finally:
             session.chatting = False
 
-    return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+    response = StreamingResponse(lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+    return with_identity(response, request, cookie)
 
 
 @app.delete("/api/analyze/{sid}/chat")
@@ -339,7 +474,6 @@ async def sample(kind: Literal["rental", "freelance"]):
 async def health():
     return {
         "status": "ok",
-        "model": settings.model_name,
         # The UI uses these to describe where text is processed; they must match the real configuration.
         "provider": settings.provider,
         "provider_name": settings.provider_name,
@@ -359,7 +493,7 @@ async def ready():
     available = await model.available()
     available = available and model.inference_ready
     return JSONResponse(
-        {"status": "ready" if available else "degraded", "model": settings.model_name, "model_loaded": available},
+        {"status": "ready" if available else "degraded", "model_loaded": available},
         status_code=200 if available else 503,
     )
 

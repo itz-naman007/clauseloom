@@ -8,9 +8,18 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { ArrowUp, FileText, MessageSquareText, RotateCcw, Sparkles, Square, X } from 'lucide-react';
+import { ArrowUp, Clock, FileText, MessageSquareText, RotateCcw, Sparkles, Square, X } from 'lucide-react';
 import type { Dict } from '../../lib/i18n';
-import { askContract, ChatRequestError, forgetChat, type ChatErrorKind, type ChatSource } from '../../lib/chat';
+import {
+  askContract,
+  ChatRequestError,
+  countdown,
+  fetchUsage,
+  forgetChat,
+  type ChatErrorKind,
+  type ChatSource,
+  type ChatUsage,
+} from '../../lib/chat';
 import { fmt, type ClauseResult } from '../../lib/types';
 
 type Message = {
@@ -37,6 +46,17 @@ type Props = {
 
 const MOBILE = '(max-width: 700px)';
 
+/** Allowance as the panel tracks it: `resetAt` is a local timestamp for the countdown (the server enforces it). */
+type Quota = { limit: number; remaining: number; resetAt: number };
+
+function toQuota(usage: ChatUsage): Quota {
+  return {
+    limit: usage.limit,
+    remaining: usage.remaining,
+    resetAt: usage.reset_in ? Date.now() + usage.reset_in * 1000 : 0,
+  };
+}
+
 /** Floating contract assistant: a launcher button and a chat drawer that streams answers about this contract. */
 export default function ChatPanel({
   t,
@@ -53,6 +73,8 @@ export default function ChatPanel({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [quota, setQuota] = useState<Quota | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const controller = useRef<AbortController | null>(null);
   const nextId = useRef(1);
   const log = useRef<HTMLDivElement>(null);
@@ -60,7 +82,8 @@ export default function ChatPanel({
   const launcher = useRef<HTMLButtonElement>(null);
   const ids = useMemo(() => new Map(clauses.map((c) => [c.clause.index, c.clause.id])), [clauses]);
 
-  const ready = done && available;
+  const cooling = !!quota && quota.remaining <= 0 && quota.resetAt > now;
+  const ready = done && available && !cooling;
   const suggestions = [
     t.chatSuggestRisk,
     docType === 'rental' ? t.chatSuggestRental : docType === 'freelance' ? t.chatSuggestFreelance : t.chatSuggestOther,
@@ -68,6 +91,30 @@ export default function ChatPanel({
   ];
 
   useEffect(() => () => controller.current?.abort(), []);
+
+  // The server's count, read when the panel appears (so a refresh or a new review shows the real allowance).
+  useEffect(() => {
+    let live = true;
+    void fetchUsage().then((usage) => live && usage && setQuota(toQuota(usage)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Live countdown during a cooldown; when it ends, ask the server rather than assuming access is back.
+  const resetAt = quota?.remaining === 0 ? quota.resetAt : 0;
+  useEffect(() => {
+    if (!resetAt) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= resetAt) {
+        clearInterval(timer);
+        void fetchUsage().then((usage) => usage && setQuota(toQuota(usage)));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resetAt]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +159,10 @@ export default function ChatPanel({
         return t.chatBusy;
       case 'expired':
         return t.chatExpired;
+      case 'quota':
+        return t.chatLimitReached;
+      case 'blocked':
+        return t.chatBlocked;
       default:
         return t.chatFailed;
     }
@@ -133,16 +184,22 @@ export default function ChatPanel({
     controller.current = abort;
     try {
       for await (const event of askContract(session, question, lang, abort.signal)) {
-        if (event.type === 'sources') update(answer, () => ({ sources: event.sources }));
+        if (event.type === 'usage') setQuota(toQuota(event));
+        else if (event.type === 'sources') update(answer, () => ({ sources: event.sources }));
         else if (event.type === 'delta') update(answer, (m) => ({ text: m.text + event.text }));
         else if (event.type === 'done') update(answer, () => ({ state: 'done' }));
-        else if (event.type === 'error')
+        else if (event.type === 'error') {
+          if (event.usage) setQuota(toQuota(event.usage));
           update(answer, () => ({
             state: 'error',
-            error: event.partial
-              ? `${t.chatPartial} ${errorText(event.kind, event.retry_after)}`
-              : errorText(event.kind, event.retry_after),
+            // A withheld answer is removed entirely, not left half-shown.
+            ...(event.kind === 'blocked' ? { text: '', sources: [] } : {}),
+            error:
+              event.partial && event.kind !== 'blocked'
+                ? `${t.chatPartial} ${errorText(event.kind, event.retry_after)}`
+                : errorText(event.kind, event.retry_after),
           }));
+        }
       }
       // A stream that closes without "done" or "error" was cut by the network.
       update(answer, (m) => (m.state === 'streaming' ? { state: 'error', error: t.chatFailed } : {}));
@@ -150,6 +207,7 @@ export default function ChatPanel({
       if (abort.signal.aborted) update(answer, () => ({ state: 'stopped' }));
       else {
         const known = error instanceof ChatRequestError;
+        if (known && error.usage) setQuota(toQuota(error.usage));
         update(answer, () => ({
           state: 'error',
           error: known ? errorText(error.kind) : t.chatFailed,
@@ -295,7 +353,7 @@ export default function ChatPanel({
                     {m.state === 'error' && (
                       <p className="chat-error" role="alert">
                         {m.error}
-                        {m.question && (
+                        {m.question && !cooling && (
                           <button
                             type="button"
                             className="text-link"
@@ -327,6 +385,22 @@ export default function ChatPanel({
         </div>
 
         <form className="chat-composer" onSubmit={submit}>
+          {cooling && quota && (
+            <div className="chat-limit" role="status">
+              <span className="chat-limit-icon" aria-hidden="true">
+                <Clock size={16} />
+              </span>
+              <div>
+                <strong>{t.chatLimitTitle}</strong>
+                <p>
+                  {fmt(t.chatLimitText, { limit: quota.limit })}{' '}
+                  <span className="chat-countdown" aria-live="off">
+                    {countdown(quota.resetAt - now, { h: t.chatUnitH, m: t.chatUnitM, s: t.chatUnitS })}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
           <div className="chat-input">
             <label className="sr-only" htmlFor="chat-question">
               {t.chatLabel}
@@ -337,7 +411,7 @@ export default function ChatPanel({
               rows={1}
               maxLength={1000}
               value={input}
-              placeholder={t.chatPlaceholder}
+              placeholder={cooling ? t.chatLimitPlaceholder : t.chatPlaceholder}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={keys}
               disabled={!ready}
@@ -354,8 +428,15 @@ export default function ChatPanel({
           </div>
           <div className="chat-meta">
             <span role="status">{status}</span>
-            <span className="chat-hint">
-              <kbd>Enter</kbd> {t.chatEnter}
+            <span className="chat-side">
+              {quota && !cooling && (
+                <span className={`chat-left ${quota.remaining <= 1 ? 'low' : ''}`}>
+                  {fmt(t.chatQuotaLeft, { n: quota.remaining, limit: quota.limit })}
+                </span>
+              )}
+              <span className="chat-hint">
+                <kbd>Enter</kbd> {t.chatEnter}
+              </span>
             </span>
           </div>
         </form>

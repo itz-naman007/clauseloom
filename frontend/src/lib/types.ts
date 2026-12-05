@@ -51,7 +51,6 @@ export type Info = {
   doc_type: string;
   clause_count: number;
   warnings: string[];
-  model: string;
   lang?: string;
 };
 

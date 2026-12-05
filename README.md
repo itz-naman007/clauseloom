@@ -168,6 +168,8 @@ development, export settings in your shell. Restart the app after changes.
 | `GROQ_API_KEY` | Required for explanations and the assistant; keep it in `.env` or the host's secret store |
 | `HOSTED_LLM_MODEL` | Another Groq model, such as `openai/gpt-oss-20b`; default `openai/gpt-oss-120b` |
 | `LLM_CONCURRENCY`, `LLM_TIMEOUT` | Parallel Groq requests and per-request timeout |
+| `CHAT_MESSAGE_LIMIT`, `CHAT_COOLDOWN_HOURS` | Assistant messages per visitor (5) and the cooldown after the last one (5 hours) |
+| `CHAT_USAGE_DB`, `CHAT_IDENTITY_SECRET` | Where the quota is stored and the secret that signs visitor cookies |
 | `CHAT_RATE_LIMIT`, `CHAT_DAILY_LIMIT` | Assistant questions per visitor per hour, and per site per day |
 | `ALLOWED_ORIGINS` | Set the exact browser origin for a hosted deployment |
 | `MAX_UPLOAD_MB`, `MAX_PAGES` | Adjust the default 10 MB / 30-page input limits |

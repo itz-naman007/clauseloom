@@ -155,7 +155,8 @@ def test_chat_endpoint_streams_ndjson_and_keeps_history(analysed, monkeypatch):
     response = client.post(f"/api/analyze/{sid}/chat", json={"question": "  Can I get my   deposit back? "})
     assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
     stream = events(response)
-    assert stream[0]["type"] == "sources" and stream[0]["sources"]
+    assert stream[0] == {"type": "usage", "limit": 5, "remaining": 4, "reset_in": 0}
+    assert stream[1]["type"] == "sources" and stream[1]["sources"]
     assert "".join(e["text"] for e in stream if e["type"] == "delta") == "The deposit is non-refundable (Clause 3)."
     assert stream[-1] == {"type": "done"}
     client.post(f"/api/analyze/{sid}/chat", json={"question": "And the notice period?"})
@@ -178,8 +179,10 @@ def test_chat_endpoint_reports_provider_errors_and_rate_limits(analysed, monkeyp
 
     monkeypatch.setattr("app.main.model.chat_stream", limited)
     stream = events(client.post(f"/api/analyze/{sid}/chat", json={"question": "deposit?"}))
-    assert stream[-1] == {"type": "error", "kind": "rate_limit", "retry_after": 12, "partial": True}
-    # A failed answer is not remembered, and the session is free for the next question.
+    # The short partial text was still held back by the leak check, so nothing was shown and the message is refunded.
+    assert stream[-1] == {"type": "error", "kind": "rate_limit", "retry_after": 12, "partial": False,
+                          "usage": {"limit": 5, "remaining": 5, "reset_in": 0}}
+    # The session is free for the next question.
     assert client.post(f"/api/analyze/{sid}/chat", json={"question": "again"}).status_code == 200
 
     monkeypatch.setattr(settings, "chat_rate_limit", 2)

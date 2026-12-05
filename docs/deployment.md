@@ -134,6 +134,13 @@ behind Render's load balancer. Explanations and chat share Groq's daily request
 budget, so the Blueprint splits it with `EXPLAIN_DAILY_LIMIT` and
 `CHAT_DAILY_LIMIT`.
 
+The assistant quota (5 messages, then a 5-hour cooldown) is stored in
+`/data/chat_usage.sqlite3`. The Blueprint generates `CHAT_IDENTITY_SECRET` and sets
+`COOKIE_SECURE=true`. On the free plan the disk is ephemeral, so counters reset on
+each deploy or spin-down; attach a Render Disk at `/data` on a paid plan to keep
+them. See [security](architecture.md#assistant-message-quota) for the design and
+remaining risks.
+
 ## Hugging Face Docker Spaces
 
 ```sh

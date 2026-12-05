@@ -480,9 +480,66 @@ html:lang(hi) .chat-welcome .gradient-text {
   line-height: 1.5;
   color: var(--muted);
 }
+.chat-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.chat-left {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-left.low {
+  background: var(--medium-bg);
+  color: var(--medium);
+}
 .chat-hint {
   flex: none;
   white-space: nowrap;
+}
+
+/* ---------- Usage limit notice ---------- */
+.chat-limit {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--glow) / 0.35);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgb(var(--glow) / 0.14), rgb(var(--glow) / 0.04));
+  animation: chat-msg-in 0.35s var(--ease) both;
+}
+.chat-limit-icon {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.chat-limit strong {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.chat-limit p {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.chat-countdown {
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 .chat-hint kbd {
   padding: 1px 5px;

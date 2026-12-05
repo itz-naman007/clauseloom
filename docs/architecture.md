@@ -131,10 +131,11 @@ holding a session ID grants access to that review, without a separate login.
 | DELETE | `/api/analyze/{sid}` | Cancel the task and clear session results, events and cache |
 | GET | `/api/analyze/{sid}/report.pdf` | PDF download; 409 before the review is complete |
 | POST | `/api/analyze/{sid}/explain/{clause}` | Explain one flagged clause on request |
-| POST | `/api/analyze/{sid}/chat` | JSON `{question, lang}`; streams NDJSON `sources`, `delta`…, then `done` or `error` (`kind`: `rate_limit`, `auth`, `unavailable`, `unconfigured`). 409 before the review is complete or while an answer is in progress, 429 over the chat limits, 503 without a key |
+| POST | `/api/analyze/{sid}/chat` | `application/json` `{question, lang}` only (415 otherwise, 422 for unknown fields); streams NDJSON `usage`, `sources`, `delta`…, then `done` or `error` (`kind`: `rate_limit`, `auth`, `unavailable`, `unconfigured`, `blocked`). 409 before the review is complete or while an answer is in progress, 429 over the chat limits (`code: chat_limit` with `limit`, `remaining`, `reset_in` and `Retry-After` for the message quota), 503 without a key or when the quota store is unavailable |
+| GET | `/api/chat/usage` | The caller's message quota: `{limit, remaining, reset_in}` |
 | DELETE | `/api/analyze/{sid}/chat` | Forget the assistant conversation |
 | GET | `/api/sample/{kind}` | Fictional `rental` or `freelance` TXT sample |
-| GET | `/api/health` | API liveness and current model/session-limit information |
+| GET | `/api/health` | API liveness and session-limit information (the model name is not exposed) |
 | GET | `/api/ready` | 200 when the Groq API is reachable and a request has succeeded; otherwise 503 |
 
 The upload fields are `file`, `doc_type` (`auto`, `rental`, `freelance`), `lang`
@@ -201,6 +202,12 @@ configuration; local Python does not load that file automatically.
 | `HOSTED_LLM_REASONING_EFFORT` | `low` for gpt-oss | Empty for non-reasoning models |
 | `LLM_CONCURRENCY` | `2` | Global model request semaphore, minimum 1 |
 | `LLM_TIMEOUT` | `30` | Individual HTTP request timeout; queueing and total review time can be longer |
+| `CHAT_MESSAGE_LIMIT` | `5` | Assistant messages per visitor before the cooldown |
+| `CHAT_COOLDOWN_HOURS` | `5` | Cooldown that starts after the last allowed message |
+| `CHAT_NETWORK_MESSAGE_LIMIT` | same as `CHAT_MESSAGE_LIMIT` | Messages per network address (IPv6 per /64) in the same window; raise it for shared offices |
+| `CHAT_USAGE_DB` | `var/chat_usage.sqlite3` | SQLite quota store; Docker images use `/data/chat_usage.sqlite3` |
+| `CHAT_IDENTITY_SECRET` | generated and stored in the quota DB | 32+ characters; signs the visitor cookie and hashes identities |
+| `COOKIE_SECURE` | `auto` | `true` behind HTTPS, `auto` follows the request scheme |
 | `CHAT_RATE_LIMIT` | `40/hour` | Assistant questions per visitor IP |
 | `CHAT_DAILY_LIMIT` | `0` (off) | Assistant questions per site per 24 hours |
 | `CHAT_MAX_TOKENS` | `1200` | Longest assistant answer |
@@ -235,6 +242,79 @@ sandbox. A restart loses active jobs and reviews. For public hosting, add access
 and abuse controls and assess outstanding dependency findings. The direct-peer
 IP limiter needs particular attention behind a proxy, where visitors may share
 one rate-limit bucket.
+
+### API keys
+
+The Groq key is read only from the server environment (`GROQ_API_KEY`). It is sent
+only in the `Authorization` header to Groq, never in responses, the frontend bundle,
+browser storage or logs (`httpx` request logging is turned off and errors log only
+the exception type). Health, ready and review responses no longer name the model.
+`.env`, the quota database and `var/` are excluded from Git and Docker builds.
+
+### Request hardening
+
+- Chat requests must be `application/json`; bodies are parsed only after that check,
+  with unknown fields rejected. Non-upload POST bodies are capped at 16 KB.
+- Cross-site requests (`Sec-Fetch-Site: cross-site` or a foreign `Origin`) get 403.
+- Session IDs must match the token format before any lookup.
+- Validation errors return a generic 422; unexpected errors return a generic 500 and
+  log only the exception type, never a stack trace or request content.
+
+### Assistant message quota
+
+Each visitor gets `CHAT_MESSAGE_LIMIT` (5) messages. The cooldown
+(`CHAT_COOLDOWN_HOURS`, 5) starts when the last allowed message is accepted; when
+it ends the counter resets. The quota lives in a SQLite database (WAL mode) and is
+updated in a single `BEGIN IMMEDIATE` transaction, so concurrent requests, even
+from several workers sharing the file, cannot exceed it.
+
+A visitor is identified by two keys, and both must have quota left:
+
+- a device key, from a signed, HttpOnly, `SameSite=Strict` cookie (`cl_uid`);
+  a missing or forged cookie gets a new identity, which does not help because of
+- a network key, from the client address (IPv6 counted per /64).
+
+Clearing cookies, refreshing or calling the API directly therefore does not reset
+the quota, and changing networks does not reset the device's count. Both keys are
+HMAC-hashed before storage. Requests refused before reaching the quota (invalid
+input, busy session) are not counted; screened injection attempts are counted;
+provider failures before any text is shown are refunded. If the store cannot be
+read the endpoint fails closed with 503.
+
+### Prompt protection
+
+- Questions are NFKC-normalised, stripped of control and invisible characters and
+  limited to 1,000 characters.
+- Requests that try to override instructions, reveal the system prompt or keys, or
+  switch the assistant's role get a fixed refusal without calling the model (they
+  still use a message).
+- Contract text, headings and key terms are data: markup characters are replaced
+  and the text sits inside delimited `<contract>` blocks that the system prompt
+  says never to obey.
+- The system prompt states security rules first and carries a random per-request
+  canary. Streamed output is held back by 80 characters and checked for the
+  canary, system-prompt phrases and key-shaped strings; a match stops the answer
+  (`blocked`) and it is not stored in the conversation.
+- Model output is rendered as text (escaped Markdown), never executed, and the
+  assistant has no tools or permissions to change.
+
+### Remaining risks
+
+- Render's free plan has an ephemeral disk: quota counters reset on redeploy or
+  spin-down. Attach a Render Disk at `/data` (or move the store to Redis) for
+  durable limits. Hugging Face Spaces without persistent storage behave the same.
+- Visitors are anonymous. Someone who clears cookies *and* changes network address
+  for each batch can get more messages; real accounts would be needed to stop this.
+- Visitors behind one shared address (office, carrier NAT) share the network cap;
+  raise `CHAT_NETWORK_MESSAGE_LIMIT` if that is a problem.
+- Injection screening and leak detection are heuristics. They make extraction hard
+  but cannot guarantee that a novel phrasing never gets through; the system prompt
+  holds no secrets, so the impact is limited.
+- Session IDs are bearer tokens: anyone with the ID can read that review until it
+  expires.
+- Questions and relevant contract clauses are sent to Groq under its data terms.
+- If a Groq key was ever pasted into chat, a ticket or a commit elsewhere, rotate it
+  in the Groq console.
 
 See [deployment](deployment.md), [verification](verification.md) and
 [deployment readiness](deployment-readiness.md) for operating instructions and

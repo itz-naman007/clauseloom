@@ -7,6 +7,7 @@ from environment variables on the server only; they are never sent to the browse
 """
 
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 from dataclasses import dataclass
 
@@ -74,6 +75,20 @@ class Settings:
     chat_daily_limit: int = max(0, int(os.getenv("CHAT_DAILY_LIMIT", "0")))
     chat_max_tokens: int = int(os.getenv("CHAT_MAX_TOKENS", "1200"))
     chat_history: int = 5
+    # Per-user quota: CHAT_MESSAGE_LIMIT messages, then a CHAT_COOLDOWN_HOURS cooldown. Enforced on the server and
+    # stored in SQLite (CHAT_USAGE_DB) so restarts do not reset it. CHAT_NETWORK_MESSAGE_LIMIT is the cap shared by
+    # everyone behind one address; raise it only for audiences behind shared NAT, since it bounds cookie clearing.
+    chat_message_limit: int = int(os.getenv("CHAT_MESSAGE_LIMIT") or "5")
+    chat_cooldown_hours: float = float(os.getenv("CHAT_COOLDOWN_HOURS") or "5")
+    # Empty values (as in a copied .env.example) mean "use the default".
+    chat_network_limit: int = int(os.getenv("CHAT_NETWORK_MESSAGE_LIMIT") or "0")
+    chat_usage_db: str = os.getenv("CHAT_USAGE_DB") or str(
+        Path(__file__).resolve().parents[2] / "var" / "chat_usage.sqlite3"
+    )
+    # Optional; when empty a random secret is generated once and stored with the counters.
+    chat_identity_secret: str = os.getenv("CHAT_IDENTITY_SECRET", "")
+    # "auto": Secure cookies when the request arrived over HTTPS; "true" forces them (set this behind TLS proxies).
+    cookie_secure: str = (os.getenv("COOKIE_SECURE") or "auto").lower()
 
     @property
     def hosted(self) -> bool:
@@ -120,6 +135,17 @@ class Settings:
             self._check_hosted_url()
         if not 100 <= self.chat_max_tokens <= 4000:
             raise ValueError("CHAT_MAX_TOKENS must be between 100 and 4000.")
+        if not 1 <= self.chat_message_limit <= 100:
+            raise ValueError("CHAT_MESSAGE_LIMIT must be between 1 and 100.")
+        self.chat_network_limit = self.chat_network_limit or self.chat_message_limit
+        if not self.chat_message_limit <= self.chat_network_limit <= 1000:
+            raise ValueError("CHAT_NETWORK_MESSAGE_LIMIT must be at least CHAT_MESSAGE_LIMIT and at most 1000.")
+        if not 0 < self.chat_cooldown_hours <= 168:
+            raise ValueError("CHAT_COOLDOWN_HOURS must be more than 0 and at most 168.")
+        if self.chat_identity_secret and len(self.chat_identity_secret) < 32:
+            raise ValueError("CHAT_IDENTITY_SECRET must be at least 32 characters.")
+        if self.cookie_secure not in {"auto", "true", "false"}:
+            raise ValueError("COOKIE_SECURE must be auto, true or false.")
         if self.anthropic_effort not in {"low", "medium", "high"}:
             raise ValueError("ANTHROPIC_EFFORT must be low, medium or high.")
         self.explain_scope = self.explain_scope or ("flagged" if self.hosted else "all")

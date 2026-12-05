@@ -16,3 +16,5 @@
 **/*.safetensors
 artifacts
 backend/app/static
+var
+**/*.sqlite3*

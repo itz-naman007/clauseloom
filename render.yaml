@@ -76,3 +76,13 @@ services:
         value: 40/hour
       - key: CHAT_DAILY_LIMIT
         value: '400'
+      # Per-user quota: 5 messages, then a 5-hour cooldown (enforced on the server).
+      - key: CHAT_MESSAGE_LIMIT
+        value: '5'
+      - key: CHAT_COOLDOWN_HOURS
+        value: '5'
+      # Signs the anonymous identity cookie; generated once by Render so it survives redeploys.
+      - key: CHAT_IDENTITY_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: 'true'
