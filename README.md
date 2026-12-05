@@ -5,7 +5,8 @@
 ClauseLoom helps tenants and freelancers read a contract before signing. Upload
 a document, review flagged clauses alongside the source text, and leave with
 questions to ask the other party. The app combines configurable screening rules
-with English or Hindi explanations from a self-hosted language model.
+with English or Hindi explanations from either a self-hosted language model or,
+for public websites, the hosted Claude API.
 
 ClauseLoom provides information, not legal advice. Its score reflects matched
 rules; a low score does not mean a contract is safe.
@@ -19,9 +20,18 @@ rules; a low score does not mean a contract is safe.
 - Exports a PDF report and lets the user delete an active review.
 - Supports English/Hindi explanations, light/dark themes and mobile layouts.
 
-Processing runs on the app's host, including inference through Ollama. There is
-no external AI inference API or database. On a cloud deployment, documents are
-processed on that server, not on the visitor's device.
+Where text is processed depends on `LLM_PROVIDER`:
+
+| Provider | What leaves the server | Use for |
+| --- | --- | --- |
+| `local` (default) | Nothing. Explanations come from Ollama or another local/private endpoint. | Development, offline or private installs |
+| `anthropic` | Only clauses a screening rule flags, after mandatory redaction, sent to the Claude API (`claude-haiku-5-5` by default). | Public websites that need fast responses under concurrent use |
+| `openai_compatible` | The same flagged, redacted clauses, sent to an allowlisted OpenAI-compatible API such as Groq or Hugging Face. | Free-tier hosting; check the provider's data terms first |
+
+There is no database in either mode, and results expire from memory. With a
+hosted provider, the in-app privacy text switches automatically and names the provider, redaction cannot be
+turned off, and you must publish an accurate privacy policy (a draft is at
+`frontend/public/privacy.html`). See [Hosted Claude API](docs/deployment.md#hosted-claude-api).
 
 ## Run with Docker
 

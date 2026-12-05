@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="robots" content="noindex"/>
+<title>Privacy policy — ClauseLoom</title>
+<!--
+  DRAFT FOR LEGAL REVIEW. Before launch:
+  1. Replace every [BRACKETED] placeholder.
+  2. Have a lawyer familiar with India's Digital Personal Data Protection Act, 2023 and its Rules review it.
+  3. Confirm section 3 matches the deployment (LLM_PROVIDER, LLM_EXPLAIN_SCOPE, SESSION_TTL_MIN, your host's logs).
+  4. Remove the draft banner below.
+-->
+<style>
+/* Matches the app's palette: dark by default, light when the system asks for it. */
+:root {
+  --bg: #09070f;
+  --panel: #120e1d;
+  --ink: #efebf8;
+  --muted: #a99fc2;
+  --line: rgb(196 181 253 / 0.12);
+  --accent: #c4b5fd;
+  --warn: rgb(251 191 36 / 0.11);
+  --warn-ink: #f3cd85;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #faf8ff;
+    --panel: #ffffff;
+    --ink: #1a1328;
+    --muted: #5f5775;
+    --line: #e4dcf5;
+    --accent: #6d28d9;
+    --warn: #fef3c7;
+    --warn-ink: #92400e;
+    color-scheme: light;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.7 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+}
+a {
+  color: var(--accent);
+}
+.back {
+  font-size: 14px;
+  text-decoration: none;
+}
+h1 {
+  margin: 20px 0 6px;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+h2 {
+  margin: 34px 0 8px;
+  font-size: 20px;
+}
+.muted {
+  font-size: 14px;
+  color: var(--muted);
+}
+.draft {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 30%, transparent);
+  border-radius: 12px;
+  background: var(--warn);
+  color: var(--warn-ink);
+  font-size: 14px;
+}
+.card {
+  margin-top: 22px;
+  padding: 6px 24px 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+}
+ul {
+  padding-left: 22px;
+}
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Back to ClauseLoom</a>
+  <h1>Privacy policy</h1>
+  <p class="muted">Effective [DATE] · Last updated [DATE]</p>
+
+  <div class="draft" role="note"><strong>Draft.</strong> This policy has not yet been reviewed by a lawyer. Bracketed text must be completed by the operator before launch.</div>
+
+  <div class="card">
+  <h2>1. Who we are</h2>
+  <p>ClauseLoom is operated by [OPERATOR LEGAL NAME], [ADDRESS] ("we"). We decide why and how your document is processed when you use this website.</p>
+  <p>Contact and grievance officer: [NAME], [EMAIL]. We aim to respond within [NUMBER] days.</p>
+
+  <h2>2. What we process</h2>
+  <ul>
+    <li><strong>The document you upload</strong>, and anything it contains, including personal details of you and other people named in it.</li>
+    <li><strong>Your IP address</strong>, held in server memory for up to one hour to limit how many analyses can be started, then discarded.</li>
+    <li><strong>Your theme and language choice</strong>, saved only in your own browser.</li>
+  </ul>
+  <p>We do not ask you to create an account. We do not use advertising, analytics or tracking cookies. Our application logs record the type and result of each request and how long it took; they do not record your document, IP address or the pages you visit. [CONFIRM WHAT YOUR HOSTING PROVIDER LOGS, E.G. IP ADDRESSES IN ACCESS LOGS, AND FOR HOW LONG.]</p>
+
+  <h2>3. How your document is processed</h2>
+  <ol>
+    <li>Your document is read and checked against fixed screening rules on our server.</li>
+    <li>Common personal details (such as phone numbers, email addresses and ID numbers that follow recognisable patterns) are removed automatically before any further step. This is best-effort: names written in ordinary text and other identifiers may remain.</li>
+    <li><strong>Only clauses that a screening rule flags</strong> are sent to [AI PROVIDER LEGAL NAME, E.G. GROQ, INC. OR ANTHROPIC, PBC], which writes a plain-language explanation of each one. Clauses that no rule flags are not sent. The provider processes this text on our behalf to provide the service. [DESCRIBE, FROM THE PROVIDER'S CURRENT TERMS FOR YOUR ACCOUNT TIER: WHETHER IT STORES INPUTS AND OUTPUTS, FOR HOW LONG, WHETHER IT MAY USE THEM TO TRAIN OR IMPROVE MODELS, AND WHERE IT PROCESSES THEM. FREE TIERS OFTEN DIFFER FROM PAID ONES.]</li>
+    <li>The results are kept in our server's memory, not in a database.</li>
+  </ol>
+
+  <h2>4. How long we keep it</h2>
+  <ul>
+    <li>Your results are deleted automatically [30] minutes after the analysis, or immediately when you press <em>Delete my data now</em>.</li>
+    <li>Reading PDFs and photos may briefly create private temporary files on our server; these are deleted when processing finishes.</li>
+    <li>A PDF report you download stays on your device and is yours to manage.</li>
+    <li>Anyone who has the private link to your results can view them until they are deleted.</li>
+  </ul>
+
+  <h2>5. Why we process it</h2>
+  <p>We process your document only to produce the review you asked for. By uploading a document you consent to this processing, as described above. You can withdraw consent at any time by deleting your session; this does not affect processing already completed. We do not sell your data or use your document to train AI models. [STATE ACCURATELY WHETHER THE AI PROVIDER MAY USE SUBMITTED TEXT FOR TRAINING UNDER YOUR ACCOUNT'S TERMS. IF IT MAY, SAY SO HERE.]</p>
+  <p>If the document contains other people's personal details, please upload it only if you are entitled to share it for this purpose, or remove those details first.</p>
+
+  <h2>6. Your rights</h2>
+  <p>Under India's Digital Personal Data Protection Act, 2023 you may ask us for a summary of the personal data we process about you, ask us to correct or erase it, nominate someone to exercise your rights, and raise a grievance with us at the contact above. If you are not satisfied with our response, you may complain to the Data Protection Board of India. Because we do not keep accounts and delete results within [30] minutes, we will usually hold nothing about you by the time a request reaches us. [COUNSEL TO CONFIRM WORDING AGAINST THE DPDP RULES IN FORCE.]</p>
+
+  <h2>7. Children</h2>
+  <p>This service is intended for people aged 18 or over. [COUNSEL TO CONFIRM REQUIREMENTS FOR CHILDREN'S DATA.]</p>
+
+  <h2>8. Security</h2>
+  <p>Connections are encrypted with HTTPS. Uploads are limited in size, sessions expire automatically, and our AI provider API key is stored as a server secret, not in the website code. No system is perfectly secure; please avoid uploading documents you are not comfortable having processed as described here.</p>
+
+  <h2>9. Not legal advice</h2>
+  <p>ClauseLoom gives plain-language information, not legal advice. For important decisions, consult a qualified lawyer.</p>
+
+  <h2>10. Changes</h2>
+  <p>If we change how your data is processed, we will update this page and its effective date before the change applies.</p>
+  </div>
+</main>
+</body>
+</html>

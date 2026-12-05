@@ -5,5 +5,15 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import App from './pages/App';
-import './styles.css';
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+// Order matters: tokens first, then shared primitives, the page frame and each screen.
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/layout.css';
+import './styles/landing.css';
+import './styles/review.css';
+
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

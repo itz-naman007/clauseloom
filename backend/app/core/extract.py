@@ -28,6 +28,7 @@ def extract_pdf(data):
                 raise ValueError(f"Please upload at most {settings.max_pages} pages.")
             chunks = []
             characters = 0
+            scanned = 0
             for index in range(pages):
                 page = doc[index]
                 try:
@@ -39,6 +40,12 @@ def extract_pdf(data):
                     finally:
                         textpage.close()
                     if len(part.strip()) < 30:
+                        scanned += 1
+                        if scanned > settings.ocr_max_pages:
+                            raise ValueError(
+                                f"This PDF has more than {settings.ocr_max_pages} scanned pages, which would take too long "
+                                "to read on this server. Please upload a text-based PDF, or fewer scanned pages."
+                            )
                         width, height = page.get_size()
                         if math.ceil(width * 2) * math.ceil(height * 2) > 24_000_000:
                             raise ValueError("A PDF page is too large to OCR safely.")

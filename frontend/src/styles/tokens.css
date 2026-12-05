@@ -1,0 +1,119 @@
+/*
+ * Design tokens. Every colour, size and radius in the app comes from here.
+ * The dark theme (html.dark) is the default; the light theme only swaps colours.
+ */
+
+:root {
+  /* Surfaces */
+  --bg: #faf8ff;
+  --panel: #ffffff;
+  --soft: #f3effd;
+  --line: #e4dcf5;
+  --line-soft: rgb(76 29 149 / 0.1);
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-strong: rgb(255 255 255 / 0.94);
+  --overlay: rgb(20 10 40 / 0.45);
+  --shadow: 0 30px 60px -36px rgb(30 10 60 / 0.35);
+
+  /* Text */
+  --ink: #1a1328;
+  --muted: #5f5775;
+
+  /* Brand: rich purple for actions, lavender for accents */
+  --primary: #6d28d9;
+  --primary-hover: #5b21b6;
+  --on-primary: #ffffff;
+  --accent: #6d28d9;
+  --grad-from: #6d28d9;
+  --grad-to: #a78bfa;
+  --glow: 124 58 237;
+  --glow-strength: 0.45;
+  --focus: #8b5cf6;
+  --mark: rgb(139 92 246 / 0.2);
+
+  /* Severity */
+  --high: #b42318;
+  --high-bg: #fdecec;
+  --medium: #92400e;
+  --medium-bg: #fef3c7;
+  --low: #5b21b6;
+  --low-bg: #ede9fe;
+
+  /* Typography */
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-h2: clamp(30px, 3.7vw, 48px);
+  --fs-h1: clamp(40px, 5.3vw, 70px);
+  --tracking-tight: -0.035em;
+  --tracking-caps: 0.16em;
+
+  /* Space and shape */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --section-gap: 120px;
+  --gutter: 32px;
+  --content: 1200px;
+  --header-h: 76px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  --bg: #09070f;
+  --panel: #120e1d;
+  --soft: #1c1530;
+  --line: #2a2142;
+  --line-soft: rgb(196 181 253 / 0.1);
+  --glass: rgb(18 14 29 / 0.6);
+  --glass-strong: rgb(14 11 23 / 0.9);
+  --overlay: rgb(5 3 10 / 0.65);
+  --shadow: 0 30px 60px -34px rgb(0 0 0 / 0.7);
+
+  --ink: #efebf8;
+  --muted: #a99fc2;
+
+  --primary: #7c3aed;
+  --primary-hover: #6d28d9;
+  --on-primary: #ffffff;
+  --accent: #c4b5fd;
+  --grad-from: #a78bfa;
+  --grad-to: #e9d5ff;
+  --glow: 139 92 246;
+  --glow-strength: 1;
+  --focus: #a78bfa;
+  --mark: rgb(167 139 250 / 0.3);
+
+  --high: #f6a5a5;
+  --high-bg: rgb(248 113 113 / 0.13);
+  --medium: #f3cd85;
+  --medium-bg: rgb(251 191 36 / 0.11);
+  --low: #c4b5fd;
+  --low-bg: rgb(167 139 250 / 0.14);
+
+  color-scheme: dark;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --gutter: 20px;
+    --section-gap: 80px;
+    --header-h: 68px;
+  }
+}

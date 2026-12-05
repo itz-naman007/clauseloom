@@ -1,37 +1,410 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, FileText, House, BriefcaseBusiness, LockKeyhole, Moon, Sun, ShieldCheck, Upload, X, Camera, Sparkles, Leaf } from 'lucide-react';
-import en from '../i18n/en.json';
-import hi from '../i18n/hi.json';
-import type {ClauseResult,Info,Summary} from '../lib/types';
-const Results=lazy(()=>import('../components/Results'));
+import { Check, ShieldCheck, X } from 'lucide-react';
+import Landing from '../components/landing/Landing';
+import UploadCard from '../components/landing/UploadCard';
+import Footer from '../components/layout/Footer';
+import Header from '../components/layout/Header';
+import PrivacyDialog from '../components/layout/PrivacyDialog';
+import AnalysisView, { STAGES, type Status } from '../components/review/AnalysisView';
+import { dictionaries, type Lang, type SampleKind } from '../lib/i18n';
+import { fmt, type ClauseResult, type Health, type Info, type Summary } from '../lib/types';
 
-export default function App(){
- const [lang,setLang]=useState<'en'|'hi'>('en'),[dark,setDark]=useState(false),[file,setFile]=useState<File|null>(null),[kind,setKind]=useState('auto'),[redact,setRedact]=useState(false),[drag,setDrag]=useState(false),[privacy,setPrivacy]=useState(false);
- const [session,setSession]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState(false),[error,setError]=useState(''),[toast,setToast]=useState(''),[status,setStatus]=useState<{stage:string;completed?:number;total?:number;notice?:string}>({stage:'extracting'});
- const [info,setInfo]=useState<Info|null>(null),[clauses,setClauses]=useState<ClauseResult[]>([]),[terms,setTerms]=useState<Record<string,string|null>>({}),[summary,setSummary]=useState<Summary|null>(null),[health,setHealth]=useState<{model:string;model_loaded:boolean;warming:boolean;session_ttl_min:number;max_upload_mb:number}|null>(null);
- const stream=useRef<EventSource|null>(null),modal=useRef<HTMLDialogElement>(null),privacyTrigger=useRef<HTMLButtonElement>(null),generation=useRef(0); const t=lang==='en'?en:hi;
- useEffect(()=>{let active=true;const refresh=()=>fetch('/api/health').then(r=>{if(!r.ok)throw new Error('Health check failed');return r.json();}).then(value=>{if(active)setHealth(value);}).catch(()=>{if(active)setError('The server is unavailable. Please try again.');});void refresh();const timer=setInterval(refresh,15000);return()=>{active=false;clearInterval(timer);stream.current?.close();};},[]);
- useEffect(()=>{document.documentElement.classList.toggle('dark',dark);},[dark]);
- useEffect(()=>{document.documentElement.lang=lang;},[lang]);
- useEffect(()=>{if(privacy)modal.current?.showModal();else modal.current?.close();},[privacy]);
- useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),3500);return()=>clearTimeout(timer);},[toast]);
- function choose(f:File){if(f.size>(health?.max_upload_mb||10)*1024*1024){setError(`Please choose a file under ${health?.max_upload_mb||10} MB.`);return;}if(!/\.(pdf|docx|txt|png|jpe?g)$/i.test(f.name)){setError('Please choose a PDF, DOCX, TXT, PNG or JPG.');return;}setFile(f);setError('');}
- function reset(){setSession('');setDone(false);setClauses([]);setInfo(null);setTerms({});setSummary(null);setFile(null);setBusy(false);setStatus({stage:'extracting'});}
- async function purge(){generation.current++;stream.current?.close();if(session){const r=await fetch(`/api/analyze/${session}`,{method:'DELETE'});if(!r.ok&&r.status!==404)throw new Error('Could not delete this session. Please retry.');}reset();setToast(t.deleted);}
- async function start(upload:File,selected=kind){
-  const run=++generation.current;setBusy(true);setError('');setDone(false);setClauses([]);setInfo(null);setTerms({});setSummary(null);setStatus({stage:'extracting'});
-  try{const data=new FormData();data.append('file',upload);data.append('doc_type',selected);data.append('lang',lang);data.append('redact_pii',String(redact));const response=await fetch('/api/analyze',{method:'POST',body:data});const body=await response.json();if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:'Please check the upload settings.');if(run!==generation.current){await fetch(`/api/analyze/${body.session_id}`,{method:'DELETE'});return;}setSession(body.session_id);const events=new EventSource(`/api/analyze/${body.session_id}/stream`);stream.current=events;
-   for(const name of ['status','doc_info','clause_result','key_terms','summary','done','error'])events.addEventListener(name,(event)=>{if(run!==generation.current)return;if(!(event instanceof MessageEvent)){if(events.readyState===EventSource.CLOSED){setError('Connection ended. Please start another analysis.');setBusy(false);}else setStatus(s=>({...s,notice:'Connection interrupted. Reconnecting…'}));return;}const payload=JSON.parse(event.data);if(name==='status')setStatus(s=>({...s,...payload}));if(name==='doc_info')setInfo(payload);if(name==='clause_result')setClauses(prev=>[...prev.filter(r=>r.clause.id!==payload.clause.id),payload].sort((a,b)=>a.clause.index-b.clause.index));if(name==='key_terms')setTerms(payload);if(name==='summary')setSummary(payload);if(name==='done'){setDone(true);setBusy(false);events.close();}if(name==='error'){setError(payload.message);setBusy(false);events.close();}});
-  }catch(err){setError(err instanceof Error?err.message:'Could not start analysis.');setBusy(false);}
- }
- async function sample(type:string){try{setBusy(true);const r=await fetch(`/api/sample/${type}`);if(!r.ok)throw new Error('Sample unavailable. Please try again.');const f=new File([await r.blob()],`sample_${type}.txt`,{type:'text/plain'});setFile(f);await start(f,type);}catch(e){setError(String(e));setBusy(false);}}
- async function copy(text:string){try{await navigator.clipboard.writeText(text);setToast(lang==='hi'?'कॉपी हो गया':'Copied to clipboard');}catch{setError('Clipboard unavailable. Please select and copy the text manually.');}}
- const active=busy||!!session; const stage=['extracting','segmenting','analyzing','summarizing'].indexOf(status.stage);
- return <><a href="#main" className="skip-link">Skip to content</a><header className="header"><a className="brand" href="/" aria-label="ClauseLoom home"><span className="brand-icon"><FileText size={23}/><Check size={12}/></span>clause<span>loom</span><span className="beta">BETA</span></a><nav><button className="text-link desktop" onClick={()=>document.getElementById('how-it-works')?.scrollIntoView({behavior:'smooth'})}>{t.how}</button><button className="text-link" aria-label="Privacy details" ref={privacyTrigger} onClick={()=>setPrivacy(true)}><ShieldCheck size={16}/><span className="desktop">{t.private}</span></button><button className="icon-button" onClick={()=>setDark(!dark)} aria-label={dark?'Use light mode':'Use dark mode'}>{dark?<Sun size={19}/>:<Moon size={19}/>}</button><select aria-label="Language" value={lang} disabled={active} onChange={e=>setLang(e.target.value as 'en'|'hi')}><option value="en">EN</option><option value="hi">हिन्दी</option></select></nav></header>
- <main id="main">{error&&<div className="alert error" role="alert">{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={16}/></button></div>}
- {!active?<><section className="hero"><div className="hero-copy"><span className="eyebrow"><span className="dot"/> SMALL AI. BIG CLARITY.</span><h1>{lang==='en'?<>Understand your <br/>contract <em>before <br/>you sign it.</em></>:t.headline}</h1><p className="lede">{t.subline}</p><div className="hero-badges"><span><ShieldCheck size={16}/>100% local AI</span><span><LockKeyhole size={15}/>No signup needed</span></div><div className="document-preview" aria-hidden="true"><div className="mini-page"><div className="mini-label"><FileText size={16}/> YOUR CONTRACT</div><div className="fake-line"/><div className="fake-line short"/><div className="highlight-line">“The tenant shall indemnify…”</div><div className="fake-line"/></div><div className="translation-card"><span className="spark-icon"><Sparkles size={18}/></span><div><strong>Legal language. Human words.</strong><p>Know what you’re agreeing to.</p></div><Check size={17}/></div></div></div>
- <div className="upload-card"><div className="card-top"><span className="step-pill">01</span><div><h2>Let’s make it clear.</h2><p>Start with your rental or freelance contract.</p></div></div><label className={`dropzone ${drag?'dragging':''}`} onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);if(e.dataTransfer.files[0])choose(e.dataTransfer.files[0]);}}><input type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" onChange={e=>{if(e.target.files?.[0])choose(e.target.files[0]);}}/><span className="upload-icon">{file?<FileText size={27}/>:<Upload size={27}/>}</span><strong>{file?file.name:t.upload}</strong><span>{file?`${(file.size/1024).toFixed(1)} KB · Choose another file`:t.browse}</span><small>{t.formats} · {health?.max_upload_mb||10} MB max</small></label><label className="camera"><Camera size={14}/>{t.camera}<input type="file" accept="image/*" capture="environment" onChange={e=>{if(e.target.files?.[0])choose(e.target.files[0]);}}/></label><div className="form-row"><label>{t.type}<span className="select-wrap"><select value={kind} onChange={e=>setKind(e.target.value)}><option value="auto">{t.auto}</option><option value="rental">{t.rental}</option><option value="freelance">{t.freelance}</option></select><ChevronDown size={15}/></span></label><label>{t.language}<span className="select-wrap"><select value={lang} onChange={e=>setLang(e.target.value as 'en'|'hi')}><option value="en">English</option><option value="hi">हिन्दी</option></select><ChevronDown size={15}/></span></label></div><label className="checkbox"><input type="checkbox" checked={redact} onChange={e=>setRedact(e.target.checked)}/>{t.redact}</label><button className="primary full" disabled={!file} onClick={()=>file&&start(file)}>{t.analyze}<ArrowRight size={18}/></button><div className="divider"><span>{t.sample}</span></div><div className="sample-buttons"><button onClick={()=>sample('rental')}><House size={17}/>{t.rental}<ArrowUpRight size={14}/></button><button onClick={()=>sample('freelance')}><BriefcaseBusiness size={17}/>{t.freelance}<ArrowUpRight size={14}/></button></div><p className="sample-note">{t.sampleLabel}</p></div></section>
- <section className="privacy-strip"><span className="privacy-icon"><LockKeyhole size={23}/></span><div><strong>{t.privacy}</strong><p>{t.privacyText} Sessions expire after {health?.session_ttl_min||30} minutes.</p></div><button onClick={()=>setPrivacy(true)}>How we protect your data <ArrowUpRight size={16}/></button></section><section className="how" id="how-it-works"><div><span className="eyebrow">FROM FINE PRINT TO PEACE OF MIND</span><h2>A clearer picture, in three steps.</h2></div><div className="how-grid">{[[FileText,'01','Bring your contract','Upload a document or start with a sample.'],[Sparkles,'02','Get the plain-language version','Local AI explains each clause. Rules flag potential concerns.'],[ShieldCheck,'03','Know what to ask','Take away concrete questions, key terms and a report.']].map(([Icon,num,title,body])=>{const I=Icon as typeof FileText;return <article key={String(num)}><span className="how-icon"><I size={21}/></span><small>{String(num)}</small><h3>{String(title)}</h3><p>{String(body)}</p></article>;})}</div></section></>:<section className="analysis"><div className="analysis-heading"><div><span className="eyebrow">YOUR PRIVATE CONTRACT REVIEW</span><h1>{done?t.results:t.working}</h1><p>{info?.filename||file?.name}</p></div><span className="secure-label"><LockKeyhole size={15}/> In-memory session</span></div>{busy&&<div className="progress-card" aria-live="polite"><div className="steps">{[t.read,t.segment,t.check,t.summary].map((label,i)=><span key={label} className={i<=stage?'current':''}><b>{i<stage?<Check size={14}/>:i+1}</b>{label}</span>)}</div><progress max={info?.clause_count||100} value={status.completed||0}/><p>{status.completed?`Analyzing clause ${status.completed} of ${status.total}`:health?.warming?'Warming up the local model…':'Preparing your private review…'}</p>{status.notice&&<small>{status.notice}</small>}</div>}{info?.warnings.map(w=><div key={w} className="alert">{w}</div>)}<Suspense fallback={<div className="skeleton"/>}><Results {...{clauses,terms,summary,session,done,t,copy}} onDelete={()=>purge().catch(e=>setError(e.message))}/></Suspense>{!clauses.length&&busy&&<div className="skeleton"/>}</section>}
- <section className="disclaimer"><ShieldCheck size={16}/><p>{t.disclaimer}</p></section></main><footer><a className="brand" href="/">clause<span>loom</span></a><p>{t.clear}</p><div><span className={`dot ${health&&!health.model_loaded?'amber':''}`}/>{health?.model||'Local SLM'} · {health?.warming?'Warming up':health?.model_loaded?t.local:'Rules available · model offline'}<Leaf size={14}/></div></footer>
- <dialog ref={modal} onCancel={()=>setPrivacy(false)} onClose={()=>{setPrivacy(false);privacyTrigger.current?.focus();}}><button className="modal-close icon-button" onClick={()=>setPrivacy(false)} aria-label="Close privacy details"><X/></button><ShieldCheck size={30}/><h2>Private by design.</h2><p>Uploads are processed on this server using a self-hosted small language model. There are no external AI calls, analytics or runtime font services.</p><p>Results stay in server memory for {health?.session_ttl_min||30} minutes. “Delete my data now” cancels analysis and removes the session. Parsing and OCR may briefly use private temporary files, which are cleaned up.</p><p>Redaction detects common patterns; it cannot remove every name or identifier. Downloaded reports remain on your device. Anyone with your private session URL can access the result until deletion.</p><p><strong>Why a small model?</strong> Local processing keeps documents private and can work offline after the model and app are installed.</p><button className="primary" onClick={()=>setPrivacy(false)}>Got it <Check size={16}/></button></dialog>{toast&&<div className="toast" role="status"><Check size={16}/>{toast}</div>}</>;
+const Results = lazy(() => import('../components/review/Results'));
+
+const THEME_COLOR = { dark: '#09070f', light: '#faf8ff' };
+const EVENTS = ['status', 'doc_info', 'clause_result', 'key_terms', 'summary', 'done', 'error'];
+
+function stored(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable */
+  }
+}
+/** Dark is the default; a saved choice wins. */
+function initialDark() {
+  const saved = stored('clauseloom-theme');
+  return saved ? saved === 'dark' : true;
+}
+
+export default function App() {
+  // Preferences and upload form
+  const [lang, setLang] = useState<Lang>(() => (stored('clauseloom-lang') === 'hi' ? 'hi' : 'en'));
+  const [dark, setDark] = useState(initialDark);
+  const [file, setFile] = useState<File | null>(null);
+  const [kind, setKind] = useState('auto');
+  const [redact, setRedact] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+
+  // Analysis session
+  const [session, setSession] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [status, setStatus] = useState<Status>({ stage: 'extracting' });
+  const [info, setInfo] = useState<Info | null>(null);
+  const [clauses, setClauses] = useState<ClauseResult[]>([]);
+  const [terms, setTerms] = useState<Record<string, string | null>>({});
+  const [summary, setSummary] = useState<Summary | null>(null);
+
+  // Server and feedback
+  const [health, setHealth] = useState<Health | null>(null);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+
+  const stream = useRef<EventSource | null>(null);
+  const privacyTrigger = useRef<HTMLButtonElement>(null);
+  // Incremented whenever a run starts or is discarded, so events from older runs are ignored.
+  const generation = useRef(0);
+  const t = dictionaries[lang];
+
+  useEffect(() => {
+    let active = true;
+    const isServerError = (e: string) => e === dictionaries.en.errServer || e === dictionaries.hi.errServer;
+    const refresh = () =>
+      fetch('/api/health')
+        .then((r) => {
+          if (!r.ok) throw new Error('Health check failed');
+          return r.json();
+        })
+        .then((value) => {
+          if (!active) return;
+          setHealth(value);
+          setError((e) => (isServerError(e) ? '' : e));
+        })
+        .catch(() => {
+          if (active)
+            setError((e) => e || dictionaries[document.documentElement.lang === 'hi' ? 'hi' : 'en'].errServer);
+        });
+    void refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      stream.current?.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', dark ? THEME_COLOR.dark : THEME_COLOR.light);
+  }, [dark]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    store('clauseloom-lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // A file dropped outside the dropzone would otherwise make the browser navigate away to that file.
+  useEffect(() => {
+    const block = (e: Event) => e.preventDefault();
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
+  }, []);
+
+  const maxMb = health?.max_upload_mb || 10;
+  const ttl = health?.session_ttl_min || 30;
+  // Privacy wording follows the server's real configuration: "hosted" means flagged clauses go to an external AI.
+  const hosted = !!health?.provider && health.provider !== 'local';
+  const providerName = health?.provider_name || 'an external AI service';
+  const active = busy || !!session;
+
+  function toggleDark() {
+    setDark((d) => {
+      store('clauseloom-theme', d ? 'light' : 'dark');
+      return !d;
+    });
+  }
+
+  function choose(f: File) {
+    if (f.size > maxMb * 1024 * 1024) {
+      setError(fmt(t.errSize, { n: maxMb }));
+      return;
+    }
+    if (!/\.(pdf|docx|txt|png|jpe?g)$/i.test(f.name)) {
+      setError(t.errType);
+      return;
+    }
+    setFile(f);
+    setError('');
+  }
+
+  function clearResults() {
+    setDone(false);
+    setClauses([]);
+    setInfo(null);
+    setTerms({});
+    setSummary(null);
+    setReconnecting(false);
+    setStatus({ stage: 'extracting' });
+  }
+
+  function reset() {
+    clearResults();
+    setSession('');
+    setFile(null);
+    setBusy(false);
+  }
+
+  async function purge() {
+    generation.current++;
+    stream.current?.close();
+    if (session) {
+      const r = await fetch(`/api/analyze/${session}`, { method: 'DELETE' });
+      if (!r.ok && r.status !== 404) throw new Error(t.errDelete);
+    }
+    reset();
+    setToast(t.deleted);
+  }
+
+  async function start(upload: File, selected = kind) {
+    const run = ++generation.current;
+    clearResults();
+    setBusy(true);
+    setError('');
+    try {
+      const data = new FormData();
+      data.append('file', upload);
+      data.append('doc_type', selected);
+      data.append('lang', lang);
+      data.append('redact_pii', String(redact));
+      const response = await fetch('/api/analyze', { method: 'POST', body: data });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof body.detail === 'string' ? body.detail : null;
+        throw new Error(detail || (response.status === 413 ? fmt(t.errSize, { n: maxMb }) : t.errUpload));
+      }
+      if (run !== generation.current) {
+        await fetch(`/api/analyze/${body.session_id}`, { method: 'DELETE' });
+        return;
+      }
+      setSession(body.session_id);
+      listen(new EventSource(`/api/analyze/${body.session_id}/stream`), run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errStart);
+      setBusy(false);
+    }
+  }
+
+  function listen(events: EventSource, run: number) {
+    stream.current = events;
+    for (const name of EVENTS) {
+      events.addEventListener(name, (event) => {
+        if (run !== generation.current) return;
+        // Plain Events are connection errors: EventSource retries unless it has closed for good.
+        if (!(event instanceof MessageEvent)) {
+          if (events.readyState === EventSource.CLOSED) {
+            setError(t.errConnection);
+            setBusy(false);
+            setReconnecting(false);
+          } else setReconnecting(true);
+          return;
+        }
+        setReconnecting(false);
+        const payload = JSON.parse(event.data);
+        switch (name) {
+          case 'status':
+            // 'waiting' is a keep-alive status; keep the current step instead of resetting the stepper.
+            setStatus((s) => ({ ...s, ...payload, stage: STAGES.includes(payload.stage) ? payload.stage : s.stage }));
+            break;
+          case 'doc_info':
+            setInfo(payload);
+            break;
+          case 'clause_result':
+            setClauses((prev) =>
+              [...prev.filter((r) => r.clause.id !== payload.clause.id), payload].sort(
+                (a, b) => a.clause.index - b.clause.index,
+              ),
+            );
+            break;
+          case 'key_terms':
+            setTerms(payload);
+            break;
+          case 'summary':
+            setSummary(payload);
+            break;
+          case 'done':
+            setDone(true);
+            setBusy(false);
+            events.close();
+            break;
+          case 'error':
+            setError(payload.message);
+            setBusy(false);
+            events.close();
+            break;
+        }
+      });
+    }
+  }
+
+  async function sample(type: SampleKind) {
+    if (busy) return;
+    try {
+      setBusy(true);
+      const r = await fetch(`/api/sample/${type}`);
+      if (!r.ok) throw new Error(t.errSample);
+      const f = new File([await r.blob()], `sample_${type}.txt`, { type: 'text/plain' });
+      setFile(f);
+      await start(f, type);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t.errSample);
+      setBusy(false);
+    }
+  }
+
+  // Returns an error message to show next to the button, or '' on success.
+  async function explainClause(id: string) {
+    try {
+      const r = await fetch(`/api/analyze/${session}/explain/${encodeURIComponent(id)}`, { method: 'POST' });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || !body) return r.status === 429 ? t.explainLimit : t.explainFailed;
+      setClauses((prev) => prev.map((c) => (c.clause.id === id ? body : c)));
+      return '';
+    } catch {
+      return t.explainFailed;
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast(t.copied);
+    } catch {
+      setError(t.errClipboard);
+    }
+  }
+
+  const upload = (
+    <UploadCard
+      t={t}
+      file={file}
+      maxMb={maxMb}
+      kind={kind}
+      onKind={setKind}
+      lang={lang}
+      onLang={setLang}
+      redact={redact}
+      redactRequired={!!health?.redaction_required}
+      onRedact={setRedact}
+      busy={busy}
+      onFile={choose}
+      onAnalyze={() => file && start(file)}
+      onSample={sample}
+    />
+  );
+
+  return (
+    <>
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <Header
+        t={t}
+        lang={lang}
+        onLang={setLang}
+        dark={dark}
+        onToggleDark={toggleDark}
+        active={active}
+        onPrivacy={() => setPrivacy(true)}
+        privacyTrigger={privacyTrigger}
+      />
+      <main id="main">
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+            <button onClick={() => setError('')} aria-label="Dismiss error">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {active ? (
+          <AnalysisView
+            t={t}
+            done={done}
+            busy={busy}
+            filename={info?.filename || file?.name || ''}
+            status={status}
+            clauseCount={info?.clause_count}
+            warming={!!health?.warming}
+            notice={reconnecting ? t.reconnecting : status.notice}
+            warnings={info?.warnings || []}
+          >
+            <Suspense fallback={<div className="skeleton" />}>
+              <Results
+                clauses={clauses}
+                terms={terms}
+                summary={summary}
+                session={session}
+                done={done}
+                t={t}
+                copy={copy}
+                onExplain={explainClause}
+                onDelete={() => purge().catch((e) => setError(e.message))}
+              />
+            </Suspense>
+            {!clauses.length && busy && <div className="skeleton" />}
+          </AnalysisView>
+        ) : (
+          <Landing
+            t={t}
+            lang={lang}
+            hosted={hosted}
+            providerName={providerName}
+            ttl={ttl}
+            busy={busy}
+            upload={upload}
+            onSample={sample}
+            onPrivacy={() => setPrivacy(true)}
+          />
+        )}
+        <section className="disclaimer">
+          <ShieldCheck size={16} />
+          <p>{t.disclaimer}</p>
+        </section>
+      </main>
+      <Footer
+        t={t}
+        active={active}
+        health={health}
+        hosted={hosted}
+        providerName={providerName}
+        onPrivacy={() => setPrivacy(true)}
+      />
+      <PrivacyDialog
+        t={t}
+        open={privacy}
+        onClose={() => setPrivacy(false)}
+        hosted={hosted}
+        providerName={providerName}
+        ttl={ttl}
+        returnFocus={privacyTrigger}
+      />
+      {toast && (
+        <div className="toast" role="status">
+          <Check size={16} />
+          {toast}
+        </div>
+      )}
+    </>
+  );
 }

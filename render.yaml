@@ -1,0 +1,72 @@
+# Render Blueprint: free web service, rules on the server, Groq for on-demand clause explanations.
+# Secrets (HOSTED_LLM_API_KEY, ALLOWED_ORIGINS) are entered in the Render dashboard, never committed.
+# Settings tested live on 2026-11-28; see eval/REAL_AGREEMENTS.md and docs/deployment.md.
+services:
+  - type: web
+    name: clauseloom
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: '8080'
+      # Secrets: Render asks for these when the Blueprint is created.
+      - key: HOSTED_LLM_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # AI provider
+      - key: LLM_PROVIDER
+        value: openai_compatible
+      - key: HOSTED_LLM_NAME
+        value: Groq
+      - key: HOSTED_LLM_URL
+        value: https://api.groq.com/openai/v1
+      - key: HOSTED_LLM_ALLOWED_HOSTS
+        value: api.groq.com
+      - key: HOSTED_LLM_MODEL
+        value: qwen/qwen3.8-27b
+      - key: HOSTED_LLM_JSON_MODE
+        value: json_schema
+      - key: LLM_EXPLAIN_SCOPE
+        value: flagged
+      - key: LLM_EXPLAIN_MODE
+        value: on_demand
+      - key: LLM_CONCURRENCY
+        value: '1'
+      - key: LLM_TIMEOUT
+        value: '20'
+      - key: HOSTED_LLM_MAX_WAIT
+        value: '10'
+      - key: EXPLAIN_RATE_LIMIT
+        value: 60/hour
+      # Free plan: 512 MB RAM and 0.1 CPU. Smaller uploads keep OCR of scanned pages reasonable.
+      - key: MAX_UPLOAD_MB
+        value: '8'
+      - key: MAX_PAGES
+        value: '15'
+      - key: MAX_SESSIONS
+        value: '8'
+      - key: MAX_MEMORY_MB
+        value: '96'
+      # OCR took ~15 s per page at 0.1 CPU with one thread (measured); allow headroom and cap scanned pages.
+      - key: OCR_TIMEOUT
+        value: '90'
+      - key: OCR_MAX_PAGES
+        value: '6'
+      - key: SESSION_TTL_MIN
+        value: '30'
+      - key: RATE_LIMIT
+        value: 10/hour
+      - key: DEFAULT_JURISDICTION
+        value: india
+      # Render's proxy appends to X-Forwarded-For; use the rightmost public address as the visitor.
+      - key: FORWARDED_FOR_MODE
+        value: rightmost_public
+      # Groq's free tier allows 1,000 requests a day; stay below it site-wide.
+      - key: EXPLAIN_DAILY_LIMIT
+        value: '900'

@@ -1,0 +1,160 @@
+# Curated legal references shown next to rule flags (India only).
+#
+# Rules for editing this file:
+# - Summaries are short, plain-language paraphrases written for screening. They are not the statutory text
+#   and must never claim that a clause is illegal. Keep the hedging ("generally", "may", "if").
+# - Every entry must be checked against the official text before it is added or changed.
+# - References are displayed to the user as-is. They are NOT sent to the language model.
+# - `applies` is shown as a caveat whenever the law does not apply everywhere or to everyone.
+# Last reviewed: 2026-11-28. MTA sections 4, 9, 11, 15, 17, 21 and the Second Schedule checked against the
+# official text published by Delhi UDD (see url).
+
+sources:
+  mta_s4:
+    source: Model Tenancy Act, 2021
+    provision: Section 4 — Tenancy agreement
+    summary: Tenancies should be in a written agreement, and the landlord and tenant should inform the Rent Authority of it within two months of signing.
+    summary_hi: किरायेदारी लिखित अनुबंध में होनी चाहिए, और मकान मालिक व किरायेदार को हस्ताक्षर के दो महीने के भीतर रेंट अथॉरिटी को इसकी सूचना देनी चाहिए।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  mta_s9:
+    source: Model Tenancy Act, 2021
+    provision: Section 9 — Revision of rent
+    summary: Rent is revised in accordance with the terms of the tenancy agreement, so the increase and its timing should be written into it. If the landlord and tenant disagree about a revised rent, the Rent Authority can decide it.
+    summary_hi: किराया किरायेदारी अनुबंध की शर्तों के अनुसार बदला जाता है, इसलिए बढ़ोतरी और उसका समय अनुबंध में लिखा होना चाहिए। नए किराये पर मकान मालिक और किरायेदार में असहमति हो तो रेंट अथॉरिटी फैसला कर सकती है।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  mta_s11:
+    source: Model Tenancy Act, 2021
+    provision: Section 11 — Security deposit
+    summary: The security deposit for residential premises is capped at two months' rent (six months for non-residential). It is to be refunded when the tenant hands back vacant possession, after lawful deductions.
+    summary_hi: आवासीय परिसर के लिए सुरक्षा जमा अधिकतम दो महीने के किराये तक सीमित है (गैर-आवासीय के लिए छह महीने)। किरायेदार के खाली कब्ज़ा सौंपने पर, वैध कटौतियों के बाद, इसे लौटाया जाना है।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  mta_s15:
+    source: Model Tenancy Act, 2021
+    provision: Section 15 and Second Schedule — Repairs and maintenance
+    summary: Repairs are shared as the agreement says; where it is silent, the Act's schedule generally places structural repairs on the landlord (except damage caused by the tenant) and day-to-day upkeep on the tenant.
+    summary_hi: मरम्मत की ज़िम्मेदारी अनुबंध के अनुसार बँटती है; अनुबंध में न लिखा हो तो अधिनियम की अनुसूची आम तौर पर ढाँचागत मरम्मत मकान मालिक पर (किरायेदार द्वारा किए नुकसान को छोड़कर) और रोज़मर्रा का रखरखाव किरायेदार पर डालती है।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  mta_s17:
+    source: Model Tenancy Act, 2021
+    provision: Section 17 — Entry into premises
+    summary: The landlord or property manager should give written or electronic notice at least 24 hours before entering, except in an emergency.
+    summary_hi: आपातकाल को छोड़कर, मकान मालिक या प्रॉपर्टी मैनेजर को प्रवेश से कम से कम 24 घंटे पहले लिखित या इलेक्ट्रॉनिक सूचना देनी चाहिए।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  mta_s21:
+    source: Model Tenancy Act, 2021
+    provision: Section 21 — Repossession of premises
+    summary: During the tenancy, the landlord recovers possession through the Rent Court on listed grounds, such as unpaid rent or unauthorised subletting, rather than by simply asking the tenant to leave.
+    summary_hi: किरायेदारी के दौरान मकान मालिक तय आधारों पर (जैसे किराया न चुकाना या बिना अनुमति सबलेटिंग) रेंट कोर्ट के ज़रिए कब्ज़ा वापस लेता है, सिर्फ़ खाली करने को कहकर नहीं।
+    applies: Model law. It applies only where your state has enacted a law based on it; check your state's rent law.
+    applies_hi: यह मॉडल कानून है। यह तभी लागू होता है जब आपके राज्य ने इस पर आधारित कानून बनाया हो; अपने राज्य का किराया कानून जाँचें।
+    url: https://udd.delhi.gov.in/sites/default/files/UD/generic_multiple_files/mta_hindi_english.pdf
+  tpa_s106:
+    source: Transfer of Property Act, 1882
+    provision: Section 106 — Duration of certain leases without written contract
+    summary: Where the contract says nothing different, a monthly lease (for example a residential one) can be ended by either side with 15 days' notice. A contract can set a different notice period.
+    summary_hi: जब अनुबंध में कुछ और न लिखा हो, तब मासिक पट्टा (जैसे आवासीय) कोई भी पक्ष 15 दिन की सूचना देकर समाप्त कर सकता है। अनुबंध अलग सूचना अवधि तय कर सकता है।
+    applies: A default rule. State rent laws may give tenants more protection.
+    applies_hi: यह डिफ़ॉल्ट नियम है। राज्य के किराया कानून किरायेदारों को अधिक सुरक्षा दे सकते हैं।
+    url: https://www.indiacode.nic.in/
+  reg_s17:
+    source: Registration Act, 1908
+    provision: Section 17(1)(d) — Compulsory registration
+    summary: Leases of immovable property from year to year, or for more than one year, must be registered. Stamp duty rules are set by each state.
+    summary_hi: अचल संपत्ति के साल-दर-साल या एक साल से अधिक के पट्टों का पंजीकरण अनिवार्य है। स्टांप ड्यूटी के नियम हर राज्य तय करता है।
+    applies: ""
+    applies_hi: ""
+    url: https://www.indiacode.nic.in/
+  ica_s27:
+    source: Indian Contract Act, 1872
+    provision: Section 27 — Agreement in restraint of trade
+    summary: An agreement that stops someone from carrying on a lawful profession or business is generally void. Courts usually treat restrictions that last only while the contract runs differently from those that continue after it ends.
+    summary_hi: किसी को वैध पेशा या व्यवसाय करने से रोकने वाला समझौता आम तौर पर शून्य होता है। अदालतें आम तौर पर अनुबंध चलने के दौरान की पाबंदियों को, अनुबंध खत्म होने के बाद जारी रहने वाली पाबंदियों से अलग मानती हैं।
+    applies: ""
+    applies_hi: ""
+    url: https://www.indiacode.nic.in/
+  ica_s73:
+    source: Indian Contract Act, 1872
+    provision: Section 73 — Compensation for loss caused by breach
+    summary: Compensation for a breach generally covers losses that arise naturally from it, or that both sides knew were likely. Remote and indirect losses are not covered — but a broad indemnity clause can extend your exposure beyond this.
+    summary_hi: अनुबंध तोड़ने पर मुआवज़ा आम तौर पर उन नुकसानों का होता है जो उससे स्वाभाविक रूप से होते हैं या जिनकी दोनों पक्षों को संभावना पता थी। दूर के और अप्रत्यक्ष नुकसान शामिल नहीं होते — लेकिन व्यापक क्षतिपूर्ति (indemnity) शर्त आपकी ज़िम्मेदारी इससे आगे बढ़ा सकती है।
+    applies: ""
+    applies_hi: ""
+    url: https://www.indiacode.nic.in/
+  ica_s74:
+    source: Indian Contract Act, 1872
+    provision: Section 74 — Compensation where a penalty is stipulated
+    summary: When a contract names an amount or penalty for breach, the other side can generally recover only reasonable compensation, up to that amount — not automatically the full figure.
+    summary_hi: जब अनुबंध में उल्लंघन के लिए कोई राशि या जुर्माना तय हो, तो दूसरा पक्ष आम तौर पर उस राशि तक केवल उचित मुआवज़ा ही वसूल सकता है — अपने आप पूरी राशि नहीं।
+    applies: ""
+    applies_hi: ""
+    url: https://www.indiacode.nic.in/
+  copyright_s17:
+    source: Copyright Act, 1957
+    provision: Section 17 — First owner of copyright
+    summary: The author is generally the first owner of copyright. The employer becomes owner of work made under a contract of employment, but an independent freelancer usually keeps ownership unless it is assigned.
+    summary_hi: आम तौर पर लेखक ही कॉपीराइट का पहला मालिक होता है। नौकरी के अनुबंध में बने काम का मालिक नियोक्ता होता है, लेकिन स्वतंत्र फ्रीलांसर आम तौर पर तब तक मालिक रहता है जब तक वह अधिकार सौंप न दे।
+    applies: ""
+    applies_hi: ""
+    url: https://copyright.gov.in/
+  copyright_s19:
+    source: Copyright Act, 1957
+    provision: Section 19 — Mode of assignment
+    summary: An assignment of copyright must be in writing and should identify the work, rights, duration and territory. If the duration is not stated it is treated as five years; if the territory is not stated, it is treated as India.
+    summary_hi: कॉपीराइट का हस्तांतरण लिखित होना चाहिए और उसमें काम, अधिकार, अवधि और क्षेत्र बताए जाने चाहिए। अवधि न लिखी हो तो पाँच साल मानी जाती है; क्षेत्र न लिखा हो तो भारत माना जाता है।
+    applies: ""
+    applies_hi: ""
+    url: https://copyright.gov.in/
+  msmed_s15:
+    source: MSMED Act, 2006
+    provision: Sections 15–16 — Payment to micro and small enterprises
+    summary: Buyers must pay a registered micro or small enterprise within the agreed period, which cannot exceed 45 days from acceptance. Late payments carry compound interest at three times the RBI bank rate.
+    summary_hi: खरीदार को पंजीकृत सूक्ष्म या लघु उद्यम को तय अवधि में भुगतान करना होता है, जो स्वीकृति से 45 दिन से अधिक नहीं हो सकती। देरी पर RBI बैंक दर के तीन गुना की दर से चक्रवृद्धि ब्याज लगता है।
+    applies: Applies only if you are registered as a micro or small enterprise (Udyam registration).
+    applies_hi: यह तभी लागू होता है जब आप सूक्ष्म या लघु उद्यम के रूप में पंजीकृत हों (उद्यम पंजीकरण)।
+    url: https://www.dcmsme.gov.in/publications/LegalFramework.pdf
+  arb_s31a:
+    source: Arbitration and Conciliation Act, 1996
+    provision: Section 31A — Regime for costs
+    summary: The general rule is that the losing party pays the winner's costs. An agreement that one party pays all or part of the costs regardless of outcome is valid only if made after the dispute arises.
+    summary_hi: सामान्य नियम यह है कि हारने वाला पक्ष जीतने वाले का खर्च देता है। नतीजा कुछ भी हो, एक पक्ष के पूरा या आंशिक खर्च उठाने वाला समझौता तभी मान्य है जब वह विवाद उठने के बाद किया गया हो।
+    applies: Applies to arbitration seated in India.
+    applies_hi: यह भारत में होने वाली मध्यस्थता (arbitration) पर लागू होता है।
+    url: https://www.indiacode.nic.in/
+
+# rule id -> source ids, per contract type. Rules without an entry show no references.
+links:
+  rental:
+    nonrefundable_deposit: [mta_s11]
+    unitemized_deductions: [mta_s11]
+    large_deposit: [mta_s11]
+    early_exit_penalty: [ica_s74]
+    high_late_fee: [ica_s74]
+    compound_interest: [ica_s74]
+    entry_without_notice: [mta_s17]
+    major_repairs: [mta_s15]
+    eviction: [mta_s21, tpa_s106]
+    notice_asymmetry: [tpa_s106]
+    registration_check: [reg_s17, mta_s4]
+    high_escalation: [mta_s9]
+    unspecified_escalation: [mta_s9]
+  freelance:
+    non_compete: [ica_s27]
+    exclusivity: [ica_s27]
+    ip_preexisting: [copyright_s17, copyright_s19]
+    ip_before_payment: [copyright_s19]
+    slow_payment: [msmed_s15]
+    payment_satisfaction: [msmed_s15]
+    missing_late_protection: [msmed_s15]
+    damages: [ica_s74]
+    unlimited_liability: [ica_s73]
+    dispute_costs: [arb_s31a]

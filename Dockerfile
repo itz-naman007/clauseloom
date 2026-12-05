@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install --timeout 120 --retri
 COPY backend/app /app/backend/app
 COPY samples /app/samples
 COPY --from=frontend /build/backend/app/static /app/backend/app/static
-ENV PYTHONPATH=/app/backend PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=8080
+ENV PYTHONPATH=/app/backend PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=8080 OMP_THREAD_LIMIT=1
 USER appuser
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.getenv('PORT','8080')+'/api/health',timeout=4)"

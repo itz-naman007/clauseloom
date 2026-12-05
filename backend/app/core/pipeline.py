@@ -7,18 +7,78 @@ from .redact import redact
 from .doctype import detect
 from .scoring import score, WEIGHTS
 from ..rules.engine import detect_flags, key_terms, missing_protections
+from ..rules.references import references_for
 from ..llm.client import model
 from ..config import settings
+from ..models import Clause, Flag
 
 
-def fallback(clause, flags, lang):
+class NotExplainable(Exception):
+    """The clause exists but may not be sent to the model (scope rules)."""
+
+
+async def explain_on_request(session, clause_id):
+    """Explain one clause when the user asks. Returns the updated clause result, or None if the model failed.
+
+    Raises KeyError for an unknown clause and NotExplainable when scope rules forbid sending it.
+    """
+    item = next((c for c in session.result.get("clauses", []) if c["clause"]["id"] == clause_id), None)
+    if item is None:
+        raise KeyError(clause_id)
+    if item["ai_available"]:
+        return item
+    if not item.get("ai_requestable"):
+        raise NotExplainable(clause_id)
+    info = session.result["doc_info"]
+    kind, lang = info["doc_type"], info["lang"]
+    clause = Clause(**item["clause"])
+    flags = [Flag(**{name: f[name] for name in Flag.model_fields}) for f in item["flags"]]
+    key = cache_key(clause.text, lang, kind)
+    ai = session.cache.get(key)
+    if not ai:
+        await model.available()
+        ai = await model.explain(clause, flags, kind, lang)
+    if session.deleted:
+        raise KeyError(clause_id)
+    if not ai:
+        return None
+    session.cache[key] = ai
+    explanation = {**ai, "risk_level": item["explanation"]["risk_level"]}  # severity always comes from the rules
+    item.update(explanation=explanation, confidence="grounded", ai_available=True, ai_requestable=False)
+    session.emit("clause_result", item)
+    return item
+
+
+NOTES = {
+    "failed": (
+        "AI explanation unavailable for this clause. Review the original text alongside the rule findings.",
+        "इस शर्त के लिए AI व्याख्या उपलब्ध नहीं है। मूल पाठ और नियमों से मिली जानकारी पढ़ें।",
+    ),
+    "not_sent": (
+        "No screening rule flagged this clause, so it was not sent for an AI explanation. Read it yourself.",
+        "किसी नियम ने इस शर्त को चिह्नित नहीं किया, इसलिए इसे AI व्याख्या के लिए नहीं भेजा गया। इसे खुद पढ़ें।",
+    ),
+    "on_demand": (
+        "The rules found something to check here. Use “Explain this clause” for a plain-language explanation.",
+        "नियमों को यहाँ जाँचने लायक बात मिली। आसान व्याख्या के लिए “यह शर्त समझाएँ” दबाएँ।",
+    ),
+}
+
+
+def eligible(flags, boilerplate):
+    """Whether a clause may be sent to the model at all (scope rules apply in every explain mode)."""
+    return not boilerplate and (settings.explain_scope == "all" or bool(flags))
+
+
+def cache_key(text, lang, kind):
+    return hashlib.sha256((text + lang + kind).encode()).hexdigest()
+
+
+def fallback(clause, flags, lang, note="failed"):
     risk = max((f.severity for f in flags), key=lambda k: WEIGHTS[k], default="low")
+    summary = NOTES[note][0 if lang == "en" else 1]
     return {
-        "plain_summary": (
-            "AI explanation unavailable for this clause. Review the original text alongside the rule findings."
-            if lang == "en"
-            else "इस शर्त के लिए AI व्याख्या उपलब्ध नहीं है। मूल पाठ और नियमों से मिली जानकारी पढ़ें।"
-        ),
+        "plain_summary": summary,
         "who_benefits": "unclear",
         "risk_level": risk,
         "why_it_matters": flags[0].explanation_template
@@ -50,7 +110,8 @@ async def analyze(session, data, filename, requested_type, lang, redact_pii):
             warnings.append("Pattern redaction is best-effort; names in prose and other identifiers may remain.")
         kind = detect(text) if requested_type == "auto" else requested_type
         await model.available()
-        if kind == "other" and requested_type == "auto":
+        # In "flagged" scope only flagged clauses may leave the server, so no document excerpt is sent to classify it.
+        if kind == "other" and requested_type == "auto" and settings.explain_scope == "all":
             kind = await model.classify(text)
         if kind == "other":
             warnings.append("This does not clearly look like a rental or freelance contract. Specialized rules are not applied.")
@@ -85,23 +146,32 @@ async def analyze(session, data, filename, requested_type, lang, redact_pii):
             flags = detect_flags(clause.text, kind, text, settings.jurisdiction)
             if clause.index == 1:
                 flags += missing_protections(text, kind)
-            key = hashlib.sha256((clause.text + lang + kind).encode()).hexdigest()
+            key = cache_key(clause.text, lang, kind)
             boilerplate = bool(re.match(r"(?i)^(?:\d+[.)]?\s*)?(?:signatures?|definitions?)\b", clause.text)) and not flags
+            send = eligible(flags, boilerplate)
+            auto = send and settings.explain_mode == "auto"
             ai = session.cache.get(key)
-            if not ai and not boilerplate:
+            if not ai and auto:
                 ai = await model.explain(clause, flags, kind, lang)
                 if ai:
                     session.cache[key] = ai
             if session.deleted:
                 return
-            explanation = ai or fallback(clause, flags, lang)
+            note = "on_demand" if send and not auto else "failed" if send or boilerplate else "not_sent"
+            explanation = ai or fallback(clause, flags, lang, note)
             explanation["risk_level"] = max((f.severity for f in flags), key=lambda k: WEIGHTS[k], default="low")
             result = {
                 "clause": clause.model_dump(),
-                "flags": [f.model_dump() for f in flags],
+                # References are attached after the model call so they never enter the prompt.
+                "flags": [
+                    {**f.model_dump(), "references": references_for(f.flag_id, kind, settings.jurisdiction)}
+                    for f in flags
+                ],
                 "explanation": explanation,
                 "confidence": "grounded" if ai else "rule-only",
                 "ai_available": bool(ai),
+                # The user may ask for an explanation: on demand, or to retry one that failed during analysis.
+                "ai_requestable": send and not ai,
                 "boilerplate": boilerplate,
             }
             session.result["clauses"].append(result)
@@ -122,7 +192,8 @@ async def analyze(session, data, filename, requested_type, lang, redact_pii):
         }.get(kind, set())
 
         async def fill_term(field):
-            if not session.result["key_terms"][field]:
+            # Term lookup sends keyword-matched excerpts, so it only runs when every clause may be sent.
+            if not session.result["key_terms"][field] and settings.explain_scope == "all":
                 value = await model.extract_term(field, clauses)
                 if not session.deleted:
                     session.result["key_terms"][field] = value

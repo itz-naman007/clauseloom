@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import re
+import time
 from pathlib import Path
 import httpx
 from ..config import settings
@@ -182,4 +184,197 @@ class LocalModel:
             return None
 
 
-model = LocalModel()
+def _strict_schema(schema):
+    """Prepare a schema for strict structured output.
+
+    Drops keywords strict mode does not need (titles, length bounds; Pydantic re-checks lengths) and closes every
+    object with `additionalProperties: false`, which strict mode requires on each object.
+    """
+    if isinstance(schema, dict):
+        result = {k: _strict_schema(v) for k, v in schema.items() if k not in {"title", "minLength", "maxLength"}}
+        if result.get("type") == "object":
+            result.setdefault("additionalProperties", False)
+        return result
+    if isinstance(schema, list):
+        return [_strict_schema(v) for v in schema]
+    return schema
+
+
+class AnthropicModel(LocalModel):
+    """Hosted Claude API provider. Same prompts, schema and grounding checks as the local model; only transport differs."""
+
+    CHECK_SECONDS = 300
+    RETRY_SECONDS = 15
+
+    def __init__(self):
+        super().__init__()
+        import anthropic  # imported lazily so local-only deployments do not need the package configured
+
+        self._anthropic = anthropic
+        # Credentials come from ANTHROPIC_API_KEY (or another SDK-supported source); never from code or logs.
+        self.client = anthropic.AsyncAnthropic(timeout=settings.timeout, max_retries=2)
+        self._checked = 0.0
+
+    async def available(self):
+        if not settings.llm_enabled:
+            return False
+        ttl = self.CHECK_SECONDS if self.loaded else self.RETRY_SECONDS
+        if time.monotonic() - self._checked < ttl:
+            return self.loaded
+        try:
+            await self.client.models.retrieve(settings.anthropic_model)
+            self.loaded = True
+            self.inference_ready = True
+        except Exception:
+            self.loaded = False
+        self._checked = time.monotonic()
+        return self.loaded
+
+    async def _request(self, system, user, schema):
+        anthropic = self._anthropic
+        async with self.semaphore:
+            try:
+                response = await self.client.messages.create(
+                    model=settings.anthropic_model,
+                    max_tokens=4000,
+                    system=system,
+                    messages=[{"role": "user", "content": user}],
+                    output_config={
+                        "effort": settings.anthropic_effort,
+                        "format": {"type": "json_schema", "schema": _strict_schema(schema)},
+                    },
+                )
+            except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError):
+                # A bad key or model will not fix itself mid-analysis: stop calling until the next availability check.
+                self.loaded = False
+                raise
+        if response.stop_reason != "end_turn":
+            # "refusal" or "max_tokens": no usable JSON, so the clause falls back to the rules-only explanation.
+            raise RuntimeError(f"Claude stopped with {response.stop_reason}")
+        return next(block.text for block in response.content if block.type == "text")
+
+
+class HostedOpenAIModel(LocalModel):
+    """OpenAI-compatible hosted API (e.g. Groq, Hugging Face router), restricted to an allowlisted HTTPS host.
+
+    Safeguards: the key is sent only as an Authorization header to the configured host; redirects are never
+    followed (so text and key cannot be bounced elsewhere); responses are size-capped; auth failures stop calls
+    until the next availability check; rate limits pause calls so clauses fall back to rules-only.
+    """
+
+    CHECK_SECONDS = 300
+    RETRY_SECONDS = 15
+    MAX_RESPONSE_BYTES = 64 * 1024
+    MAX_PAUSE_SECONDS = 120
+
+    def __init__(self):
+        super().__init__()
+        self._checked = 0.0
+        self.paused_until = 0.0
+        self._transport = None  # tests inject httpx.MockTransport here
+
+    def _client(self):
+        key = os.getenv("HOSTED_LLM_API_KEY", "")
+        return httpx.AsyncClient(
+            base_url=settings.hosted_url.rstrip("/") + "/", timeout=settings.timeout, trust_env=False,
+            follow_redirects=False, headers={"Authorization": f"Bearer {key}"}, transport=self._transport,
+        )
+
+    async def available(self):
+        if not settings.llm_enabled or not os.getenv("HOSTED_LLM_API_KEY"):
+            self.loaded = False
+            return False
+        ttl = self.CHECK_SECONDS if self.loaded else self.RETRY_SECONDS
+        if time.monotonic() - self._checked < ttl:
+            return self.loaded
+        try:
+            async with self._client() as client:
+                response = await client.get("models")
+            self.loaded = response.status_code == 200
+            self.inference_ready = self.inference_ready or self.loaded
+        except httpx.HTTPError:
+            self.loaded = False
+        self._checked = time.monotonic()
+        return self.loaded
+
+    @staticmethod
+    def _seconds(value, default):
+        """Parse rate-limit durations such as '42.397s', '929ms', '17m16.8s' or a bare number of seconds."""
+        if value is None:
+            return default
+        try:
+            return float(value)
+        except ValueError:
+            pass
+        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", value)
+        if not parts:
+            return default
+        unit = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+        return sum(float(n) * unit[u] for n, u in parts)
+
+    def _pause_for(self, seconds):
+        until = time.monotonic() + min(max(seconds, 0.5), self.MAX_PAUSE_SECONDS)
+        self.paused_until = max(self.paused_until, until)
+
+    def _pause(self, response):
+        self._pause_for(self._seconds(response.headers.get("retry-after"), 30.0))
+
+    def _track_budget(self, response):
+        """Pause before the provider's per-minute token or daily request budget runs out."""
+        headers = response.headers
+        try:
+            tokens = int(headers.get("x-ratelimit-remaining-tokens", ""))
+            if tokens < settings.hosted_token_reserve:
+                self._pause_for(self._seconds(headers.get("x-ratelimit-reset-tokens"), 10.0))
+        except ValueError:
+            pass
+        if headers.get("x-ratelimit-remaining-requests") == "0":
+            # Daily quota used up: reset is usually far away, so calls fail fast and clauses stay rules-only.
+            self._pause_for(self._seconds(headers.get("x-ratelimit-reset-requests"), self.MAX_PAUSE_SECONDS))
+
+    async def _wait_for_capacity(self):
+        remaining = self.paused_until - time.monotonic()
+        if remaining <= 0:
+            return
+        if remaining > settings.hosted_max_wait:
+            raise RuntimeError("Hosted model is paused after a rate limit")
+        await asyncio.sleep(remaining)
+
+    async def _request(self, system, user, schema):
+        if settings.hosted_json_mode == "json_schema":
+            response_format = {"type": "json_schema", "json_schema": {"name": "result", "strict": True, "schema": _strict_schema(schema)}}
+        else:
+            # Plain JSON mode: the schema goes in the instructions and Pydantic validates the reply afterwards.
+            response_format = {"type": "json_object"}
+            system += "\nReturn one JSON object matching this JSON Schema:\n" + json.dumps(_strict_schema(schema))
+        body = {
+            "model": settings.hosted_model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": 0.1,
+            "max_tokens": 650,
+            "response_format": response_format,
+        }
+        if settings.hosted_reasoning_effort:
+            body["reasoning_effort"] = settings.hosted_reasoning_effort
+        async with self.semaphore:
+            # Inside the semaphore, so queued clauses wait for the shared rate-limit pause one at a time.
+            await self._wait_for_capacity()
+            async with self._client() as client:
+                response = await client.post("chat/completions", json=body)
+        self._track_budget(response)
+        if response.status_code in (401, 403):
+            self.loaded = False  # a bad key will not fix itself mid-analysis
+        if response.status_code == 429:
+            self._pause(response)
+        if response.status_code != 200:
+            # Status only: never include the response body or request headers (the key) in errors.
+            raise RuntimeError(f"Hosted model returned HTTP {response.status_code}")
+        if len(response.content) > self.MAX_RESPONSE_BYTES:
+            raise RuntimeError("Hosted model response too large")
+        choice = response.json()["choices"][0]
+        if choice.get("finish_reason") not in (None, "stop"):
+            raise RuntimeError(f"Hosted model stopped with {choice.get('finish_reason')}")
+        return choice["message"]["content"]
+
+
+model = {"anthropic": AnthropicModel, "openai_compatible": HostedOpenAIModel}.get(settings.provider, LocalModel)()

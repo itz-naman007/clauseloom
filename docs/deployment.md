@@ -19,6 +19,80 @@ The root Dockerfile builds the frontend in a Node stage and copies its assets
 into a non-root Python runtime with OCR and report fonts. The single-container
 variant adds CPU inference and supervises both the API and model process.
 
+## Hosted Claude API
+
+For a public website, a shared CPU running a small local model is too slow under
+concurrent use. The hosted mode keeps the screening rules on your server and
+sends only flagged clauses to the Claude API for explanations.
+
+| Setting | Value | Notes |
+| --- | --- | --- |
+| `LLM_PROVIDER` | `anthropic` | Explicit opt-in; the local-endpoint check still applies to `LLM_BASE_URL` |
+| `ANTHROPIC_API_KEY` | secret | Store in the host's secret manager, never in Git |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Any Claude model ID that supports structured outputs |
+| `ANTHROPIC_EFFORT` | `low` | `low`, `medium` or `high`; raise only if explanation quality measurably improves |
+| `LLM_EXPLAIN_SCOPE` | `flagged` | `all` would also send unflagged clauses, key-term excerpts and type-detection excerpts |
+
+In this mode the app always redacts common personal-detail patterns, sends no
+document excerpt for type detection or key-term lookup, and labels unflagged
+clauses as not sent.
+
+Hosted providers default to `LLM_EXPLAIN_MODE=on_demand`: analysis makes no model
+calls, so rule results, score, questions and the report appear immediately, and
+each flagged clause shows an **Explain this clause** button. Pressing it calls
+`POST /api/analyze/{session}/explain/{clause}`, which explains that one clause,
+stores the result in the session (and so in the PDF report), and caches it.
+Unflagged clauses return 403, failures return 503 and can be retried, and
+`EXPLAIN_RATE_LIMIT` (default `60/hour` per IP) caps how many requests one visitor
+can make. Set `LLM_EXPLAIN_MODE=auto` to explain every flagged clause during
+analysis instead. `/api/health` reports `provider`, `explain_scope` and
+`redaction_required`, and the interface uses them for its privacy wording.
+
+Use the root `Dockerfile`; it has no bundled model, so the image is small:
+
+```sh
+cp deploy/hosted.env .env   # then set ALLOWED_ORIGINS and ANTHROPIC_API_KEY
+docker build -t clauseloom .
+docker run --env-file .env -p 8080:8080 --read-only --tmpfs /tmp:size=128m clauseloom
+```
+
+On Render, use `deploy/render-hosted.yaml` and set `ANTHROPIC_API_KEY` and
+`ALLOWED_ORIGINS` in the dashboard. Before launch, complete the privacy policy
+draft at `frontend/public/privacy.html` (served at `/privacy.html`).
+
+### Free-tier alternative: OpenAI-compatible APIs (Groq, Hugging Face)
+
+`LLM_PROVIDER=openai_compatible` uses the same flagged-only, redact-first rules
+with any OpenAI-compatible API on an allowlisted host. Start from `deploy/groq.env`.
+
+| Setting | Example | Notes |
+| --- | --- | --- |
+| `HOSTED_LLM_URL` | `https://api.groq.com/openai/v1` | Must be HTTPS and its host must be in `HOSTED_LLM_ALLOWED_HOSTS` |
+| `HOSTED_LLM_ALLOWED_HOSTS` | `api.groq.com` | Default `api.groq.com,router.huggingface.co`; no wildcards |
+| `HOSTED_LLM_MODEL` | from the provider's model list | Required |
+| `HOSTED_LLM_NAME` | `Groq` | Shown to users wherever the app says where text goes |
+| `HOSTED_LLM_JSON_MODE` | `json_object` | `json_schema` only if the model supports strict structured output |
+| `HOSTED_LLM_API_KEY` | secret | Sent only as an `Authorization` header to the configured host |
+
+Safeguards in this mode: redirects are never followed, responses over 64 KB are
+rejected, and a 401/403 stops calls until the next health check. Rate limits are
+handled in three ways: the client pauses before the provider's per-minute token
+budget runs out (`HOSTED_LLM_TOKEN_RESERVE`), waits up to `HOSTED_LLM_MAX_WAIT`
+seconds for a short reset, and otherwise lets clauses fall back to rules-only. A
+used-up daily quota fails fast. Error messages include the HTTP status only,
+never the response body or the key.
+
+Groq's free tier allowed 8,000 tokens per minute and 1,000 requests per day per
+model when tested. `deploy/groq.env` uses `qwen/qwen3.8-27b` (about 460 tokens
+per explanation) with one request at a time; live results are in
+`eval/REAL_AGREEMENTS.md`. Expect roughly 100 contracts a day on the free tier.
+
+What the code cannot control is the provider's own data handling. Free tiers
+may retain inputs or use them to improve models. Read the provider's current
+terms for your plan and state them accurately in the privacy policy before
+launch. For Hugging Face, use `HOSTED_LLM_URL=https://router.huggingface.co/v1`
+and `HOSTED_LLM_NAME=Hugging Face`.
+
 ## Docker Compose
 
 ```sh

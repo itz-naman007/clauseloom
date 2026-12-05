@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import json
 import logging
 import re
@@ -14,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 from .config import settings
 from .core.session import store
-from .core.pipeline import analyze
+from .core.pipeline import analyze, explain_on_request, NotExplainable
 from .llm.client import model
 from .report.pdf import make_report
 from .core.body_limit import BodyLimit
@@ -26,6 +27,8 @@ if not SAMPLES.exists():
 logger = logging.getLogger("clauseloom")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 limits = defaultdict(deque)
+explain_limits = defaultdict(deque)
+explain_daily = deque()  # timestamps of explain requests across all visitors, for EXPLAIN_DAILY_LIMIT
 
 
 @asynccontextmanager
@@ -35,9 +38,10 @@ async def lifespan(app):
             await asyncio.sleep(15)
             store.purge()
             now = time.monotonic()
-            for ip in list(limits):
-                if not limits[ip] or now - limits[ip][-1] > 3600:
-                    del limits[ip]
+            for table in (limits, explain_limits):
+                for ip in list(table):
+                    if not table[ip] or now - table[ip][-1] > 3600:
+                        del table[ip]
 
     cleaner = asyncio.create_task(cleanup())
     warmer = asyncio.create_task(model.warm())
@@ -103,6 +107,21 @@ async def error_handler(request, exc):
     return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500)
 
 
+def client_ip(request: Request) -> str:
+    """Visitor address for rate limiting, honouring only the trusted proxies' entries in X-Forwarded-For."""
+    direct = request.client.host if request.client else "local"
+    if settings.forwarded_for != "rightmost_public":
+        return direct
+    for part in reversed(request.headers.get("x-forwarded-for", "").split(",")):
+        try:
+            address = ipaddress.ip_address(part.strip())
+        except ValueError:
+            continue
+        if address.is_global:
+            return str(address)
+    return direct
+
+
 def get_session(sid):
     session = store.get(sid)
     if not session:
@@ -118,7 +137,7 @@ async def upload(
     lang: Literal["en", "hi"] = Form("en"),
     redact_pii: bool = Form(False),
 ):
-    ip = request.client.host if request.client else "local"
+    ip = client_ip(request)
     now = time.monotonic()
     bucket = limits[ip]
     while bucket and now - bucket[0] > 3600:
@@ -137,6 +156,8 @@ async def upload(
         session = store.create(len(data))
     except ValueError as exc:
         raise HTTPException(503, str(exc)) from None
+    # With the hosted provider, redaction cannot be turned off by the client.
+    redact_pii = redact_pii or settings.force_redaction
     session.task = asyncio.create_task(analyze(session, data, filename, doc_type, lang, redact_pii))
     return {"session_id": session.id}
 
@@ -164,7 +185,7 @@ async def stream(sid: str, request: Request):
             except asyncio.TimeoutError:
                 yield {
                     "event": "status",
-                    "data": json.dumps({"stage": "waiting", "notice": "The local model may take 1–3 minutes on a CPU."}),
+                    "data": json.dumps({"stage": "waiting", "notice": "Still working. Scanned pages and busy servers can take a few minutes."}),
                 }
         if session.deleted:
             yield {"event": "error", "data": json.dumps({"message": "Session deleted or expired."})}
@@ -180,6 +201,40 @@ async def result(sid: str):
     if session.result.get("summary") is None:
         raise HTTPException(422, "Analysis did not finish. Please try another file.")
     return session.result
+
+
+@app.post("/api/analyze/{sid}/explain/{clause_id}")
+async def explain(sid: str, clause_id: str, request: Request):
+    session = get_session(sid)
+    if not re.fullmatch(r"[\w-]{1,64}", clause_id):
+        raise HTTPException(404, "Clause not found.")
+    ip = client_ip(request)
+    now = time.monotonic()
+    bucket = explain_limits[ip]
+    while bucket and now - bucket[0] > 3600:
+        bucket.popleft()
+    if len(bucket) >= settings.explain_rate_limit or len(explain_limits) > 10000:
+        raise HTTPException(429, "Too many explanation requests. Please try again later.")
+    while explain_daily and now - explain_daily[0] > 86400:
+        explain_daily.popleft()
+    if settings.explain_daily_limit and len(explain_daily) >= settings.explain_daily_limit:
+        raise HTTPException(429, "Today's AI explanation limit for this site has been reached. Please try again tomorrow.")
+    if clause_id in session.explaining:
+        raise HTTPException(409, "This clause is already being explained.")
+    session.explaining.add(clause_id)
+    try:
+        bucket.append(now)
+        explain_daily.append(now)
+        item = await explain_on_request(session, clause_id)
+    except KeyError:
+        raise HTTPException(404, "Clause not found.") from None
+    except NotExplainable:
+        raise HTTPException(403, "This clause is not sent for AI explanations on this site.") from None
+    finally:
+        session.explaining.discard(clause_id)
+    if item is None:
+        raise HTTPException(503, "The AI explanation service is busy or unavailable. Please try again in a minute.")
+    return item
 
 
 @app.delete("/api/analyze/{sid}")
@@ -209,7 +264,13 @@ async def sample(kind: Literal["rental", "freelance"]):
 async def health():
     return {
         "status": "ok",
-        "model": settings.model,
+        "model": settings.model_name,
+        # The UI uses these to describe where text is processed; they must match the real configuration.
+        "provider": settings.provider,
+        "provider_name": settings.provider_name,
+        "explain_scope": settings.explain_scope,
+        "explain_mode": settings.explain_mode,
+        "redaction_required": settings.force_redaction,
         "model_loaded": model.loaded and model.inference_ready,
         "warming": model.warming,
         "session_ttl_min": settings.ttl // 60,
@@ -222,7 +283,7 @@ async def ready():
     available = await model.available()
     available = available and model.inference_ready
     return JSONResponse(
-        {"status": "ready" if available else "degraded", "model": settings.model, "model_loaded": available},
+        {"status": "ready" if available else "degraded", "model": settings.model_name, "model_loaded": available},
         status_code=200 if available else 503,
     )
 
